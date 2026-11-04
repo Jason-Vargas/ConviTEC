@@ -46,8 +46,8 @@ se leen de `data/grafo.json` y de la configuración.
 - Permitido: `T[]`, `string`, tipos primitivos, `System.Text.Json` (serializando DTOs con **arreglos `T[]`**),
   `IComparer<T>`/`IEquatable<T>`/`IComparable<T>` como contratos, ASP.NET Core y `RabbitMQ.Client`
   (aunque internamente usen colecciones, nuestro código no las manipula).
-- Las estructuras propias pueden exponer un `GetEnumerator()` por patrón para usar `foreach`,
-  pero **no** deben usarse para habilitar LINQ.
+- Las estructuras propias pueden implementar `IEnumerable<T>` manualmente (con `yield`) solo para usar
+  `foreach` (p. ej. `ListaEnlazada<T>`). LINQ sigue prohibido y el analizador lo bloquea.
 - Los DTOs de persistencia/API usan `T[]`; la conversión a/desde estructuras propias es responsabilidad
   de la capa correspondiente.
 
@@ -77,6 +77,23 @@ data/
 
 Dirección de dependencias: `Web -> {Persistence, Messaging} -> Core -> Domain -> DataStructures`.
 Core **no** depende de Persistence ni de Messaging (inversión de dependencias mediante interfaces).
+
+## Estructuras disponibles (`ConviTEC.DataStructures`) — reutilizarlas, no duplicarlas
+
+| Namespace | Tipo | Uso / notas |
+|---|---|---|
+| `Comun` | `Comparacion<T>`, `Predicado<T>` | Delegados propios (en vez de `Comparison`/`IComparer`/`Predicate`). |
+| `Comun` | `Comparadores` | `Ascendente`, `Descendente`, `Invertir`, `PorClave`, `Luego` (criterios encadenados). |
+| `Comun` | `EstructuraVaciaException`, `ElementoNoEncontradoException`, `ClaveDuplicadaException` | Excepciones con mensajes en español. |
+| `Lineales` | `ListaEnlazada<T>` | Simple con cola; `IEnumerable<T>`, búsqueda por predicado, `ToArray()`. |
+| `Lineales` | `Cola<T>`, `Pila<T>` | Enlazadas, O(1). Métodos `IntentarX` sin excepciones. |
+| `Arboles` | `ArbolAVL<TClave,TValor>` | Claves únicas: `Insertar` rechaza duplicados, `Actualizar` exige existencia, `InsertarOActualizar` = upsert. |
+| `Monticulos` | `MonticuloMinimo<T>` | Prioridad `double`; para Dijkstra con eliminación perezosa. |
+| `Ordenamiento` | `MergeSort` (estable), `QuickSort` (no estable, 3 vías) | Sobre `T[]` con `Comparacion<T>`. |
+
+Convención de errores: las operaciones que deben devolver un valor lanzan excepción si no pueden
+(`Desencolar`, `Buscar`...) y existe siempre una variante `IntentarX(out ...)` que devuelve `bool`.
+Índices inválidos → `ArgumentOutOfRangeException`; argumentos nulos → `ArgumentNullException`.
 
 ## Configuración por sede
 
