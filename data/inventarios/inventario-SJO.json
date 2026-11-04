@@ -1,0 +1,15 @@
+{
+  "sede": "SJO",
+  "existencias": [
+    { "codigoProducto": "P001", "cantidad": 300 },
+    { "codigoProducto": "P002", "cantidad": 220 },
+    { "codigoProducto": "P003", "cantidad": 110 },
+    { "codigoProducto": "P004", "cantidad": 140 },
+    { "codigoProducto": "P005", "cantidad": 65 },
+    { "codigoProducto": "P006", "cantidad": 80 },
+    { "codigoProducto": "P007", "cantidad": 95 },
+    { "codigoProducto": "P008", "cantidad": 50 },
+    { "codigoProducto": "P009", "cantidad": 180 },
+    { "codigoProducto": "P010", "cantidad": 90 }
+  ]
+}

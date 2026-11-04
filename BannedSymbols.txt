@@ -1,0 +1,139 @@
+# =============================================================================
+# ConviTEC - APIs PROHIBIDAS (reglas obligatorias del curso, ver CLAUDE.md)
+# Cualquier uso de estos símbolos produce el error de compilación RS0030.
+# Formato: <DocumentationCommentId>;<mensaje>
+# NO eliminar entradas de este archivo para "hacer compilar" el proyecto.
+# =============================================================================
+
+# --- LINQ (incluye OrderBy, Where, Select, Count(), ToList(), Contains(), etc.) ---
+T:System.Linq.Enumerable;PROHIBIDO usar LINQ. Implemente el recorrido manualmente con estructuras propias.
+T:System.Linq.Queryable;PROHIBIDO usar LINQ.
+T:System.Linq.ParallelEnumerable;PROHIBIDO usar LINQ/PLINQ.
+
+# --- Colecciones genéricas nativas ---
+T:System.Collections.Generic.List`1;PROHIBIDO List<T>. Use una estructura propia de ConviTEC.DataStructures.
+T:System.Collections.Generic.Dictionary`2;PROHIBIDO Dictionary. Use una estructura propia de ConviTEC.DataStructures.
+T:System.Collections.Generic.HashSet`1;PROHIBIDO HashSet. Use una estructura propia de ConviTEC.DataStructures.
+T:System.Collections.Generic.Queue`1;PROHIBIDO Queue<T>. Use una estructura propia de ConviTEC.DataStructures.
+T:System.Collections.Generic.Stack`1;PROHIBIDO Stack<T>. Use una estructura propia de ConviTEC.DataStructures.
+T:System.Collections.Generic.LinkedList`1;PROHIBIDO LinkedList<T>. Use una estructura propia de ConviTEC.DataStructures.
+T:System.Collections.Generic.LinkedListNode`1;PROHIBIDO LinkedListNode<T>. Use una estructura propia de ConviTEC.DataStructures.
+T:System.Collections.Generic.SortedDictionary`2;PROHIBIDO SortedDictionary. Use una estructura propia.
+T:System.Collections.Generic.SortedList`2;PROHIBIDO SortedList. Use una estructura propia.
+T:System.Collections.Generic.SortedSet`1;PROHIBIDO SortedSet. Use una estructura propia.
+T:System.Collections.Generic.PriorityQueue`2;PROHIBIDO PriorityQueue. Implemente su propio heap/cola de prioridad.
+T:System.Collections.Generic.CollectionExtensions;PROHIBIDO usar extensiones de colecciones nativas.
+
+# --- Colecciones no genéricas ---
+T:System.Collections.ArrayList;PROHIBIDO ArrayList.
+T:System.Collections.Hashtable;PROHIBIDO Hashtable.
+T:System.Collections.SortedList;PROHIBIDO SortedList.
+T:System.Collections.Queue;PROHIBIDO Queue.
+T:System.Collections.Stack;PROHIBIDO Stack.
+T:System.Collections.BitArray;PROHIBIDO BitArray.
+T:System.Collections.Specialized.NameValueCollection;PROHIBIDO colecciones nativas.
+T:System.Collections.Specialized.StringCollection;PROHIBIDO colecciones nativas.
+T:System.Collections.Specialized.ListDictionary;PROHIBIDO colecciones nativas.
+T:System.Collections.Specialized.HybridDictionary;PROHIBIDO colecciones nativas.
+T:System.Collections.Specialized.OrderedDictionary;PROHIBIDO colecciones nativas.
+
+# --- ObjectModel ---
+T:System.Collections.ObjectModel.Collection`1;PROHIBIDO colecciones nativas.
+T:System.Collections.ObjectModel.ObservableCollection`1;PROHIBIDO colecciones nativas.
+T:System.Collections.ObjectModel.ReadOnlyCollection`1;PROHIBIDO colecciones nativas.
+T:System.Collections.ObjectModel.ReadOnlyDictionary`2;PROHIBIDO colecciones nativas.
+T:System.Collections.ObjectModel.KeyedCollection`2;PROHIBIDO colecciones nativas.
+
+# --- Colecciones concurrentes ---
+T:System.Collections.Concurrent.ConcurrentDictionary`2;PROHIBIDO colecciones concurrentes nativas.
+T:System.Collections.Concurrent.ConcurrentQueue`1;PROHIBIDO colecciones concurrentes nativas.
+T:System.Collections.Concurrent.ConcurrentStack`1;PROHIBIDO colecciones concurrentes nativas.
+T:System.Collections.Concurrent.ConcurrentBag`1;PROHIBIDO colecciones concurrentes nativas.
+T:System.Collections.Concurrent.BlockingCollection`1;PROHIBIDO colecciones concurrentes nativas.
+
+# --- Colecciones inmutables ---
+T:System.Collections.Immutable.ImmutableList`1;PROHIBIDO colecciones nativas.
+T:System.Collections.Immutable.ImmutableDictionary`2;PROHIBIDO colecciones nativas.
+T:System.Collections.Immutable.ImmutableHashSet`1;PROHIBIDO colecciones nativas.
+T:System.Collections.Immutable.ImmutableQueue`1;PROHIBIDO colecciones nativas.
+T:System.Collections.Immutable.ImmutableStack`1;PROHIBIDO colecciones nativas.
+T:System.Collections.Immutable.ImmutableSortedDictionary`2;PROHIBIDO colecciones nativas.
+T:System.Collections.Immutable.ImmutableSortedSet`1;PROHIBIDO colecciones nativas.
+T:System.Collections.Immutable.ImmutableArray`1;PROHIBIDO colecciones nativas.
+T:System.Collections.Immutable.ImmutableArray;PROHIBIDO colecciones nativas.
+T:System.Collections.Frozen.FrozenDictionary`2;PROHIBIDO colecciones nativas.
+T:System.Collections.Frozen.FrozenSet`1;PROHIBIDO colecciones nativas.
+
+# --- Ordenamiento y búsqueda de librería sobre arreglos (todas las sobrecargas) ---
+M:System.Array.BinarySearch(System.Array,System.Int32,System.Int32,System.Object);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.BinarySearch(System.Array,System.Int32,System.Int32,System.Object,System.Collections.IComparer);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.BinarySearch(System.Array,System.Object);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.BinarySearch(System.Array,System.Object,System.Collections.IComparer);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.BinarySearch``1(``0[],System.Int32,System.Int32,``0);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.BinarySearch``1(``0[],System.Int32,System.Int32,``0,System.Collections.Generic.IComparer{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.BinarySearch``1(``0[],``0);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.BinarySearch``1(``0[],``0,System.Collections.Generic.IComparer{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Exists``1(``0[],System.Predicate{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.FindAll``1(``0[],System.Predicate{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.FindIndex``1(``0[],System.Int32,System.Int32,System.Predicate{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.FindIndex``1(``0[],System.Int32,System.Predicate{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.FindIndex``1(``0[],System.Predicate{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.FindLastIndex``1(``0[],System.Int32,System.Int32,System.Predicate{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.FindLastIndex``1(``0[],System.Int32,System.Predicate{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.FindLastIndex``1(``0[],System.Predicate{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.FindLast``1(``0[],System.Predicate{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Find``1(``0[],System.Predicate{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.IndexOf(System.Array,System.Object);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.IndexOf(System.Array,System.Object,System.Int32);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.IndexOf(System.Array,System.Object,System.Int32,System.Int32);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.IndexOf``1(``0[],``0);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.IndexOf``1(``0[],``0,System.Int32);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.IndexOf``1(``0[],``0,System.Int32,System.Int32);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.LastIndexOf(System.Array,System.Object);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.LastIndexOf(System.Array,System.Object,System.Int32);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.LastIndexOf(System.Array,System.Object,System.Int32,System.Int32);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.LastIndexOf``1(``0[],``0);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.LastIndexOf``1(``0[],``0,System.Int32);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.LastIndexOf``1(``0[],``0,System.Int32,System.Int32);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort(System.Array);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort(System.Array,System.Array);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort(System.Array,System.Array,System.Collections.IComparer);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort(System.Array,System.Array,System.Int32,System.Int32);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort(System.Array,System.Array,System.Int32,System.Int32,System.Collections.IComparer);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort(System.Array,System.Collections.IComparer);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort(System.Array,System.Int32,System.Int32);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort(System.Array,System.Int32,System.Int32,System.Collections.IComparer);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort``1(``0[]);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort``1(``0[],System.Collections.Generic.IComparer{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort``1(``0[],System.Comparison{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort``1(``0[],System.Int32,System.Int32);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort``1(``0[],System.Int32,System.Int32,System.Collections.Generic.IComparer{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort``2(``0[],``1[]);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort``2(``0[],``1[],System.Collections.Generic.IComparer{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort``2(``0[],``1[],System.Int32,System.Int32);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.Sort``2(``0[],``1[],System.Int32,System.Int32,System.Collections.Generic.IComparer{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.Array.TrueForAll``1(``0[],System.Predicate{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+
+# --- Ordenamiento y búsqueda de librería sobre Span<T> ---
+M:System.MemoryExtensions.BinarySearch``1(System.ReadOnlySpan{``0},System.IComparable{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.BinarySearch``1(System.Span{``0},System.IComparable{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.BinarySearch``2(System.ReadOnlySpan{``0},``0,``1);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.BinarySearch``2(System.ReadOnlySpan{``0},``1);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.BinarySearch``2(System.Span{``0},``0,``1);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.BinarySearch``2(System.Span{``0},``1);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.Contains``1(System.ReadOnlySpan{``0},``0);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.Contains``1(System.Span{``0},``0);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.IndexOf``1(System.ReadOnlySpan{``0},System.ReadOnlySpan{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.IndexOf``1(System.ReadOnlySpan{``0},``0);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.IndexOf``1(System.Span{``0},System.ReadOnlySpan{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.IndexOf``1(System.Span{``0},``0);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.LastIndexOf``1(System.ReadOnlySpan{``0},System.ReadOnlySpan{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.LastIndexOf``1(System.ReadOnlySpan{``0},``0);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.LastIndexOf``1(System.Span{``0},System.ReadOnlySpan{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.LastIndexOf``1(System.Span{``0},``0);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.Sort``1(System.Span{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.Sort``1(System.Span{``0},System.Comparison{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.Sort``2(System.Span{``0},System.Span{``1});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.Sort``2(System.Span{``0},System.Span{``1},System.Comparison{``0});PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.Sort``2(System.Span{``0},``1);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.
+M:System.MemoryExtensions.Sort``3(System.Span{``0},System.Span{``1},``2);PROHIBIDO ordenamiento/búsqueda de librería. Implemente su propio algoritmo.

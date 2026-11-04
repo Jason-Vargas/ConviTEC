@@ -1,0 +1,28 @@
+<Project>
+  <!--
+    Configuración común a TODOS los proyectos de la solución ConviTEC.
+    - net8.0, nullable activado.
+    - ImplicitUsings DESACTIVADO a propósito: evita que System.Linq y
+      System.Collections.Generic queden importados "sin querer".
+    - BannedApiAnalyzers + BannedSymbols.txt: el compilador marca como ERROR
+      cualquier uso de colecciones nativas, LINQ u ordenamientos de librería
+      (reglas obligatorias del proyecto, ver CLAUDE.md).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- RS0030 = uso de API prohibida. Se trata como error de compilación. -->
+    <WarningsAsErrors>$(WarningsAsErrors);RS0030</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="3.3.4">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />
+  </ItemGroup>
+</Project>

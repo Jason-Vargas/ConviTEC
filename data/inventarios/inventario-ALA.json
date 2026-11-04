@@ -1,0 +1,15 @@
+{
+  "sede": "ALA",
+  "existencias": [
+    { "codigoProducto": "P001", "cantidad": 200 },
+    { "codigoProducto": "P002", "cantidad": 150 },
+    { "codigoProducto": "P003", "cantidad": 75 },
+    { "codigoProducto": "P004", "cantidad": 90 },
+    { "codigoProducto": "P005", "cantidad": 40 },
+    { "codigoProducto": "P006", "cantidad": 55 },
+    { "codigoProducto": "P007", "cantidad": 70 },
+    { "codigoProducto": "P008", "cantidad": 35 },
+    { "codigoProducto": "P009", "cantidad": 130 },
+    { "codigoProducto": "P010", "cantidad": 60 }
+  ]
+}

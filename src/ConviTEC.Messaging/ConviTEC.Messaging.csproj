@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Comunicación entre sedes exclusivamente por RabbitMQ. -->
+
+  <ItemGroup>
+    <PackageReference Include="RabbitMQ.Client" Version="7.1.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ConviTEC.DataStructures\ConviTEC.DataStructures.csproj" />
+    <ProjectReference Include="..\ConviTEC.Domain\ConviTEC.Domain.csproj" />
+    <ProjectReference Include="..\ConviTEC.Core\ConviTEC.Core.csproj" />
+  </ItemGroup>
+
+</Project>

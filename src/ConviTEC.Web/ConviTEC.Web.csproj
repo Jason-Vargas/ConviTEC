@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Punto de entrada de cada sede: ASP.NET Core minimal API + frontend estático (wwwroot).
+    Cada sede es una instancia independiente de esta misma aplicación.
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\ConviTEC.DataStructures\ConviTEC.DataStructures.csproj" />
+    <ProjectReference Include="..\ConviTEC.Domain\ConviTEC.Domain.csproj" />
+    <ProjectReference Include="..\ConviTEC.Core\ConviTEC.Core.csproj" />
+    <ProjectReference Include="..\ConviTEC.Persistence\ConviTEC.Persistence.csproj" />
+    <ProjectReference Include="..\ConviTEC.Messaging\ConviTEC.Messaging.csproj" />
+  </ItemGroup>
+
+</Project>

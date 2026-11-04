@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Implementación de la persistencia en archivos JSON locales por sede (NO bases de datos). -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\ConviTEC.DataStructures\ConviTEC.DataStructures.csproj" />
+    <ProjectReference Include="..\ConviTEC.Domain\ConviTEC.Domain.csproj" />
+    <ProjectReference Include="..\ConviTEC.Core\ConviTEC.Core.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Estructuras de datos propias (listas, pilas, colas, heaps, tablas hash, grafos...). Sin dependencias. -->
+
+</Project>

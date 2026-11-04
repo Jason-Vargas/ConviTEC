@@ -1,0 +1,16 @@
+{
+  "descripcion": "Sedes de la cadena y rutas terrestres entre ellas (grafo no dirigido, pesos en km). Agregar o quitar sedes aquí: el sistema NO debe tener sedes quemadas en el código.",
+  "sedes": [
+    { "codigo": "LIB", "nombre": "Liberia",  "provincia": "Guanacaste" },
+    { "codigo": "ALA", "nombre": "Alajuela", "provincia": "Alajuela" },
+    { "codigo": "SJO", "nombre": "San José", "provincia": "San José" },
+    { "codigo": "LIM", "nombre": "Limón",    "provincia": "Limón" }
+  ],
+  "rutas": [
+    { "origen": "LIB", "destino": "ALA", "distanciaKm": 196 },
+    { "origen": "LIB", "destino": "SJO", "distanciaKm": 218 },
+    { "origen": "ALA", "destino": "SJO", "distanciaKm": 20 },
+    { "origen": "SJO", "destino": "LIM", "distanciaKm": 160 },
+    { "origen": "ALA", "destino": "LIM", "distanciaKm": 185 }
+  ]
+}

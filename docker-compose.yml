@@ -1,0 +1,15 @@
+# Broker RabbitMQ para desarrollo local.
+# Uso: docker compose up -d   -> AMQP en 5672, panel de administración en http://localhost:15672 (convitec/convitec)
+# En un despliegue con varias computadoras, las sedes apuntan (ConviTEC__RabbitMQ__Host)
+# a la IP de la máquina que ejecuta el broker.
+# Nota: RabbitMQ bloquea al usuario "guest" para conexiones remotas; por eso se usa "convitec".
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: convitec-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: convitec
+      RABBITMQ_DEFAULT_PASS: convitec

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Entidades del dominio (Sede, Producto, Inventario, Ruta, Pedido...). -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\ConviTEC.DataStructures\ConviTEC.DataStructures.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,23 @@
+/* Estilos base del frontend de ConviTEC. */
+:root {
+  --color-fondo: #f5f6f8;
+  --color-texto: #1f2933;
+  --color-primario: #00447c;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--color-fondo);
+  color: var(--color-texto);
+}
+
+header {
+  background: var(--color-primario);
+  color: #fff;
+  padding: 1rem 1.5rem;
+}
+
+main {
+  padding: 1.5rem;
+}

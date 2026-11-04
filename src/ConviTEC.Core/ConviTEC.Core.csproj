@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Lógica de negocio: servicios, grafo de sedes, Dijkstra, estadísticas. Define las interfaces de persistencia y mensajería. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\ConviTEC.DataStructures\ConviTEC.DataStructures.csproj" />
+    <ProjectReference Include="..\ConviTEC.Domain\ConviTEC.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

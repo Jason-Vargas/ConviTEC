@@ -1,0 +1,14 @@
+{
+  "productos": [
+    { "codigo": "P001", "nombre": "Arroz 1 kg",            "categoria": "Granos",     "precio": 1350 },
+    { "codigo": "P002", "nombre": "Frijoles negros 900 g", "categoria": "Granos",     "precio": 1600 },
+    { "codigo": "P003", "nombre": "Café molido 500 g",     "categoria": "Bebidas",    "precio": 3200 },
+    { "codigo": "P004", "nombre": "Leche entera 1 L",      "categoria": "Lácteos",    "precio": 950 },
+    { "codigo": "P005", "nombre": "Huevos (30 unidades)",  "categoria": "Lácteos",    "precio": 4100 },
+    { "codigo": "P006", "nombre": "Aceite vegetal 1 L",    "categoria": "Abarrotes",  "precio": 2300 },
+    { "codigo": "P007", "nombre": "Azúcar 2 kg",           "categoria": "Abarrotes",  "precio": 1900 },
+    { "codigo": "P008", "nombre": "Pan cuadrado",          "categoria": "Panadería",  "precio": 1450 },
+    { "codigo": "P009", "nombre": "Jabón de baño",         "categoria": "Higiene",    "precio": 650 },
+    { "codigo": "P010", "nombre": "Papel higiénico (4)",   "categoria": "Higiene",    "precio": 2100 }
+  ]
+}
