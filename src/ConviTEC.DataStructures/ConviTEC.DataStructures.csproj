@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Estructuras de datos propias (listas, pilas, colas, heaps, tablas hash, grafos...). Sin dependencias. -->
+  <!-- Estructuras de datos propias (listas, pilas, colas, heaps, árboles, ordenamientos). Sin dependencias. -->
+
+  <ItemGroup>
+    <!-- Permite a las pruebas verificar invariantes internas (p. ej. balance del AVL). -->
+    <InternalsVisibleTo Include="ConviTEC.Tests" />
+  </ItemGroup>
 
 </Project>
