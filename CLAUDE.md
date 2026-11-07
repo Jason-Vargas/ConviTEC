@@ -71,8 +71,11 @@ tests/
   ConviTEC.Tests            -> xUnit
 data/
   grafo.json                -> sedes + rutas (km) — fuente de las sedes configurables
-  catalogo.json             -> productos
-  inventarios/inventario-<CODIGO>.json -> inventario inicial por sede
+  seed/                     -> SEMILLA versionada (solo lectura)
+    catalogo.json           -> 16 productos
+    inventarios/inventario-<CODIGO>.json -> inventario inicial por sede
+  <CODIGO>/                 -> datos de la sede en tiempo de ejecución (ignorado por git)
+    inventario.json, pedidos.json, ventas.json, inventario_global.json
 ```
 
 Dirección de dependencias: `Web -> {Persistence, Messaging} -> Core -> Domain -> DataStructures`.
@@ -95,13 +98,41 @@ Convención de errores: las operaciones que deben devolver un valor lanzan excep
 (`Desencolar`, `Buscar`...) y existe siempre una variante `IntentarX(out ...)` que devuelve `bool`.
 Índices inválidos → `ArgumentOutOfRangeException`; argumentos nulos → `ArgumentNullException`.
 
+## Dominio (`ConviTEC.Domain`)
+
+| Namespace | Tipos | Reglas |
+|---|---|---|
+| `Catalogo` | `Producto` | Inmutable; código único normalizado a MAYÚSCULAS; precio ≥ 0; igualdad por código. |
+| `Sedes` | `Sede` | `Codigo`, `Nombre`, `UbicacionNodo` (vértice del grafo). |
+| `Inventarios` | `ItemInventario` | `Disponible = Cantidad - CantidadReservada`. `Reservar` → `StockInsuficienteException`; `LiberarReserva` (cancelación); `ConfirmarSalida` (entrega). |
+| `Inventarios` | `InventarioRemoto`, `ExistenciaRemota` | Instantánea inmutable del inventario de OTRA sede (AVL por producto). |
+| `Pedidos` | `Pedido`, `LineaPedido`, `EstadoPedido` | Estados `Reservando → PendienteEntrega → Entregado`, o `→ Cancelado` (con motivo). Transición inválida → `TransicionEstadoInvalidaException`. Líneas solo en `Reservando`; mismo producto desde varias sedes = línea partida; producto+sede repetido se rechaza. `SedesParticipantes` se calcula desde el detalle. |
+| `Ventas` | `Venta`, `LineaVenta` | Se genera al entregar; identificada por `IdPedido` (una por pedido y sede); ≥ 1 línea. |
+
+Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo el sistema.
+
+## Persistencia (`ConviTEC.Persistence`)
+
+- `IRepositorioSede` (en `Core.Persistencia`) es el contrato; `RepositorioSedeJson` lo implementa.
+- En memoria: inventario = AVL por código de producto; pedidos = AVL por Id; ventas = `ListaEnlazada`;
+  inventario global = AVL por código de sede.
+- Cada operación que modifica datos se guarda en el momento (archivo temporal + renombrar). Si falla, lanza
+  `ErrorPersistenciaException` y revierte el cambio en memoria. Los objetos devueltos son las instancias
+  vivas: tras mutarlos (`item.Reservar`, `pedido.Confirmar`) hay que llamar `GuardarItem(s)` / `ActualizarPedido`.
+- Ids de pedido: `{SEDE}-NNNN` con consecutivo persistido (`GenerarIdPedido`); nunca reutiliza un Id existente.
+- Carga tolerante: si un archivo falta, se inicializa (inventario desde la semilla, lo demás vacío). Si está vacío
+  o corrupto, se renombra a `*.corrupto-FECHA` y se reinicializa. Si hay registros inválidos, se omiten solo esos
+  y el original se copia a `*.omitidos-FECHA`. Todo queda en `ObtenerAdvertenciasCarga()`; nunca se cae.
+- DTOs internos solo con arreglos `T[]`; los pedidos se reconstruyen repitiendo sus transiciones de dominio,
+  así un archivo editado a mano no puede producir un estado imposible.
+
 ## Configuración por sede
 
 Sección `ConviTEC` de `src/ConviTEC.Web/appsettings.json`, sobreescribible por variables de entorno
 (`ConviTEC__SedeLocal=LIB`, `ConviTEC__RabbitMQ__Host=192.168.1.10`, ...) o argumentos de línea de comandos.
 
 - `SedeLocal`: código de la sede que ejecuta esta instancia (debe existir en `grafo.json`).
-- `DirectorioDatos`: carpeta con los JSON de la sede.
+- `DirectorioDatos`: carpeta raíz de datos; la sede usa `{DirectorioDatos}/{SEDE}/` y la semilla `{DirectorioDatos}/seed/`.
 - `RabbitMQ`: `Host`, `Puerto`, `Usuario`, `Clave`, `VirtualHost`, `Exchange`.
 
 `launchSettings.json` trae un perfil por sede: Liberia (5101), Alajuela (5102), SanJose (5103), Limon (5104).
@@ -120,6 +151,8 @@ dotnet run --project src/ConviTEC.Web --urls http://0.0.0.0:5101 --ConviTEC:Sede
 
 - Ramas: `main` (entregas estables) y `development` (trabajo diario). **Trabajar sobre `development`.**
 - Solo se hace merge a `main` cuando una etapa compila y sus tests pasan.
+- Un PR por etapa ("Etapa N: …"). Si el PR de la etapa anterior sigue abierto, la nueva etapa se trabaja en una
+  rama `etapa-N-...` con PR apilado sobre `development`, para que cada PR muestre solo su etapa.
 
 ## Convenciones
 

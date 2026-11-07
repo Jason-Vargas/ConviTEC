@@ -9,7 +9,10 @@
     { "codigoProducto": "P006", "cantidad": 30 },
     { "codigoProducto": "P007", "cantidad": 50 },
     { "codigoProducto": "P008", "cantidad": 20 },
-    { "codigoProducto": "P009", "cantidad": 100 },
-    { "codigoProducto": "P010", "cantidad": 45 }
+    { "codigoProducto": "P009", "cantidad": 200 },
+    { "codigoProducto": "P010", "cantidad": 75 },
+    { "codigoProducto": "P011", "cantidad": 45 },
+    { "codigoProducto": "P012", "cantidad": 40 },
+    { "codigoProducto": "P013", "cantidad": 60 }
   ]
 }
