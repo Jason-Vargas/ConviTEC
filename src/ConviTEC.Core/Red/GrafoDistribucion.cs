@@ -212,11 +212,30 @@ public sealed class GrafoDistribucion
     {
         int inicio = ObtenerIndice(origen);
         int objetivo = ObtenerIndice(destino);
-        if (inicio == objetivo)
-        {
-            return true;
-        }
+        return inicio == objetivo || RecorrerEnAnchura(inicio)[objetivo];
+    }
 
+    /// <summary>
+    /// Vértices alcanzables desde <paramref name="origen"/> (su componente conexa), incluido él mismo,
+    /// en orden de registro. Sirve para explicar un rechazo: "Liberia solo puede entregar en: Liberia, Cañas".
+    /// </summary>
+    public string[] ObtenerAlcanzables(string origen)
+    {
+        bool[] visitado = RecorrerEnAnchura(ObtenerIndice(origen));
+        var alcanzables = new ListaEnlazada<string>();
+        for (int i = 0; i < _cantidadVertices; i++)
+        {
+            if (visitado[i])
+            {
+                alcanzables.AgregarAlFinal(_nombres[i]);
+            }
+        }
+        return alcanzables.ToArray();
+    }
+
+    /// <summary>BFS desde <paramref name="inicio"/> con la <see cref="Cola{T}"/> propia; marca los vértices alcanzados.</summary>
+    private bool[] RecorrerEnAnchura(int inicio)
+    {
         var visitado = new bool[_cantidadVertices];
         var pendientes = new Cola<int>();
         visitado[inicio] = true;
@@ -226,19 +245,14 @@ public sealed class GrafoDistribucion
         {
             for (int vecino = 0; vecino < _cantidadVertices; vecino++)
             {
-                if (visitado[vecino] || _matriz[actual, vecino] == SinArista)
+                if (!visitado[vecino] && _matriz[actual, vecino] != SinArista)
                 {
-                    continue;
+                    visitado[vecino] = true;
+                    pendientes.Encolar(vecino);
                 }
-                if (vecino == objetivo)
-                {
-                    return true;
-                }
-                visitado[vecino] = true;
-                pendientes.Encolar(vecino);
             }
         }
-        return false;
+        return visitado;
     }
 
     public bool IntentarObtenerIndice(string nombre, out int indice)

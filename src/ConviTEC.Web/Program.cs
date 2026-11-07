@@ -1,6 +1,8 @@
 using System;
 using ConviTEC.Core.Entregas;
+using ConviTEC.Core.Inventario;
 using ConviTEC.Core.Mensajeria;
+using ConviTEC.Core.Pedidos;
 using ConviTEC.Core.Persistencia;
 using ConviTEC.Core.Red;
 using ConviTEC.Core.Reservas;
@@ -82,6 +84,17 @@ builder.Services.AddSingleton(proveedor => new CoordinadorReservas(
     proveedor.GetRequiredService<ILogger<CoordinadorReservas>>()));
 builder.Services.AddSingleton<ProcesadorMensajesSede>();
 builder.Services.AddSingleton<PlanificadorEntregas>();
+
+// Servicios de negocio que orquestan todo (inventario, pedidos, entregas).
+builder.Services.AddSingleton<ServicioInventario>();
+builder.Services.AddSingleton(proveedor => new ServicioPedidos(
+    proveedor.GetRequiredService<IRepositorioSede>(),
+    proveedor.GetRequiredService<GrafoDistribucion>(),
+    proveedor.GetRequiredService<ServicioInventario>(),
+    proveedor.GetRequiredService<CoordinadorReservas>(),
+    proveedor.GetRequiredService<ILogger<ServicioPedidos>>()));
+builder.Services.AddSingleton<ServicioEntregas>();
+
 builder.Services.AddHostedService<ServicioMensajeriaSede>();
 
 WebApplication app = builder.Build();

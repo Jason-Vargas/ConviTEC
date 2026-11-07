@@ -166,16 +166,34 @@ public sealed class PlanificadorEntregas
     public static void RegistrarEntregas(RecorridoEntregas recorrido, DateTime fechaSalida)
     {
         ArgumentNullException.ThrowIfNull(recorrido);
-        ParadaEntrega[] paradas = recorrido.ObtenerParadas();
+        RegistrarParadas(recorrido.ObtenerParadas(), fechaSalida);
+    }
 
+    /// <summary>Igual que <see cref="RegistrarEntregas"/> pero para una sola parada (modo paso a paso).</summary>
+    public static void RegistrarParada(ParadaEntrega parada, DateTime fechaSalida)
+    {
+        ArgumentNullException.ThrowIfNull(parada);
+        RegistrarParadas(new[] { parada }, fechaSalida);
+    }
+
+    private static void RegistrarParadas(ParadaEntrega[] paradas, DateTime fechaSalida)
+    {
+        // Se valida TODO antes de modificar algo: estado y que la llegada no sea anterior a la creación del pedido.
         foreach (ParadaEntrega parada in paradas)
         {
+            DateTime llegada = fechaSalida.AddMinutes(parada.TiempoAcumuladoMinutos);
             foreach (Pedido pedido in parada.ObtenerPedidos())
             {
                 if (pedido.Estado != EstadoPedido.PendienteEntrega)
                 {
                     throw new InvalidOperationException(
                         $"El pedido '{pedido.Id}' cambió a {pedido.Estado} después de planificar; no se aplicó ninguna entrega.");
+                }
+                if (llegada < pedido.FechaCreacion)
+                {
+                    throw new ArgumentException(
+                        $"La entrega del pedido '{pedido.Id}' ({llegada:g}) sería anterior a su creación ({pedido.FechaCreacion:g}).",
+                        nameof(fechaSalida));
                 }
             }
         }

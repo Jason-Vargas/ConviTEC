@@ -1,36 +1,59 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
+using ConviTEC.Core.Entregas;
+using ConviTEC.Core.Inventario;
 using ConviTEC.Core.Mensajeria;
+using ConviTEC.Core.Pedidos;
+using ConviTEC.Core.Red;
 using ConviTEC.Core.Reservas;
 using ConviTEC.DataStructures.Arboles;
 using ConviTEC.Persistence;
+using ConviTEC.Tests.Core;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ConviTEC.Tests.Mensajeria;
 
-/// <summary>Una sede completa de prueba: repositorio JSON real (carpeta temporal) + bus simulado + servicios.</summary>
+/// <summary>
+/// Una sede completa de prueba: repositorio JSON real (carpeta temporal) + bus simulado + todos los servicios,
+/// sobre la red oficial del enunciado.
+/// </summary>
 internal sealed class SedePrueba
 {
-    public SedePrueba(string codigo, RepositorioSedeJson repositorio, BusEnMemoria bus, TimeSpan plazo)
+    public SedePrueba(string codigo, RepositorioSedeJson repositorio, BusEnMemoria bus, TimeSpan plazo, GrafoDistribucion grafo)
     {
         Codigo = codigo;
         Repositorio = repositorio;
         Bus = bus;
+        Grafo = grafo;
         Gestor = new GestorRespuestasPendientes();
         Participante = new ParticipanteReservas(repositorio, bus, NullLogger<ParticipanteReservas>.Instance);
         Coordinador = new CoordinadorReservas(bus, Participante, Gestor, plazo, NullLogger<CoordinadorReservas>.Instance);
         Procesador = new ProcesadorMensajesSede(repositorio, Participante, Gestor, bus, NullLogger<ProcesadorMensajesSede>.Instance);
         Procesador.Conectar();
+
+        Inventario = new ServicioInventario(repositorio, Participante, grafo);
+        Pedidos = CrearServicioPedidos(Coordinador);
+        Entregas = new ServicioEntregas(repositorio, grafo, new PlanificadorEntregas(grafo), Inventario,
+            NullLogger<ServicioEntregas>.Instance);
     }
 
     public string Codigo { get; }
     public RepositorioSedeJson Repositorio { get; }
     public BusEnMemoria Bus { get; }
+    public GrafoDistribucion Grafo { get; }
     public GestorRespuestasPendientes Gestor { get; }
     public ParticipanteReservas Participante { get; }
     public CoordinadorReservas Coordinador { get; }
     public ProcesadorMensajesSede Procesador { get; }
+    public ServicioInventario Inventario { get; }
+    public ServicioPedidos Pedidos { get; }
+    public ServicioEntregas Entregas { get; }
+
+    /// <summary>Servicio de pedidos con otro coordinador (p. ej. con plazo corto para probar sedes que no responden).</summary>
+    public ServicioPedidos CrearServicioPedidos(CoordinadorReservas coordinador) =>
+        new(Repositorio, Grafo, Inventario, coordinador, NullLogger<ServicioPedidos>.Instance);
 
     public int Cantidad(string producto) => Repositorio.ObtenerItem(producto).Cantidad;
     public int Reservada(string producto) => Repositorio.ObtenerItem(producto).CantidadReservada;
@@ -38,8 +61,9 @@ internal sealed class SedePrueba
 }
 
 /// <summary>
-/// Varias sedes conectadas por una <see cref="RedEnMemoria"/>. Semilla: P001 (arroz), P002 (café), P003 (pan bon);
-/// SJO, ALA y LIM tienen P001=10 y P002=5; solo LIM tiene P003=4.
+/// Varias sedes conectadas por una <see cref="RedEnMemoria"/> sobre la red oficial (LIB, ALA, SJO, LIM).
+/// Semilla: P001 (arroz), P002 (café), P003 (pan bon); SJO, ALA y LIM tienen P001=10 y P002=5; solo LIM tiene
+/// P003=4. LIB no tiene semilla (inventario vacío).
 /// </summary>
 internal sealed class EntornoSedes : IDisposable
 {
@@ -78,6 +102,9 @@ internal sealed class EntornoSedes : IDisposable
 
     public RedEnMemoria Red { get; } = new();
 
+    /// <summary>Red oficial del enunciado, compartida por todas las sedes del entorno.</summary>
+    public GrafoDistribucion Grafo { get; } = RedDePrueba.CrearRedOficial();
+
     /// <summary>Crea (o devuelve) la sede con su bus en la red simulada.</summary>
     public SedePrueba Sede(string codigo, TimeSpan? plazo = null)
     {
@@ -85,16 +112,25 @@ internal sealed class EntornoSedes : IDisposable
         {
             return existente;
         }
-        var sede = new SedePrueba(codigo, new RepositorioSedeJson(codigo, Raiz), Red.CrearBus(codigo), plazo ?? PlazoNormal);
+        var sede = new SedePrueba(codigo, new RepositorioSedeJson(codigo, Raiz), Red.CrearBus(codigo), plazo ?? PlazoNormal, Grafo);
         _sedes.Insertar(codigo, sede);
         return sede;
+    }
+
+    /// <summary>Cada sede creada publica su inventario y pide el de las demás (como al arrancar).</summary>
+    public async Task SincronizarTodasAsync()
+    {
+        foreach (SedePrueba sede in _sedes.ValoresInOrden())
+        {
+            await sede.Procesador.SincronizarAsync();
+        }
     }
 
     /// <summary>Simula reiniciar una sede: repositorio y servicios nuevos leyendo los mismos archivos.</summary>
     public SedePrueba Reiniciar(string codigo)
     {
         _sedes.Eliminar(codigo);
-        var sede = new SedePrueba(codigo, new RepositorioSedeJson(codigo, Raiz), new RedEnMemoria().CrearBus(codigo), PlazoNormal);
+        var sede = new SedePrueba(codigo, new RepositorioSedeJson(codigo, Raiz), new RedEnMemoria().CrearBus(codigo), PlazoNormal, Grafo);
         _sedes.Insertar(codigo, sede);
         return sede;
     }

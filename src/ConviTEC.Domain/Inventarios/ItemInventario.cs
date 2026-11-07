@@ -9,9 +9,9 @@ namespace ConviTEC.Domain.Inventarios;
 /// <para>Invariante: 0 ≤ CantidadReservada ≤ Cantidad. Disponible = Cantidad - CantidadReservada.</para>
 /// Una cantidad en 0 es válida (producto agotado pero registrado en la sede).
 /// <para>
-/// Ciclo de una reserva: <see cref="Reservar"/> aparta unidades para un pedido en curso;
-/// <see cref="LiberarReserva"/> las devuelve si el pedido se cancela;
-/// <see cref="ConfirmarSalida"/> las descuenta definitivamente cuando el pedido se entrega.
+/// Ciclo de una reserva (protocolo de dos fases): <see cref="Reservar"/> aparta unidades mientras se reúne
+/// todo el pedido; <see cref="LiberarReserva"/> las devuelve si el pedido falla;
+/// <see cref="ConfirmarSalida"/> las descuenta definitivamente cuando el pedido se ACEPTA (pasa a PendienteEntrega).
 /// </para>
 /// </summary>
 public sealed class ItemInventario
@@ -71,7 +71,7 @@ public sealed class ItemInventario
         CantidadReservada -= unidades;
     }
 
-    /// <summary>Descuenta definitivamente unidades previamente reservadas (pedido entregado).</summary>
+    /// <summary>Descuenta definitivamente unidades previamente reservadas (pedido aceptado y confirmado).</summary>
     public void ConfirmarSalida(int unidades)
     {
         Validacion.EnteroPositivo(unidades, nameof(unidades), "Unidades a despachar");

@@ -1,31 +1,62 @@
 using System.Threading;
 using System.Threading.Tasks;
+using ConviTEC.Core.Entregas;
 using ConviTEC.Core.Mensajeria;
+using ConviTEC.Core.Pedidos;
 using ConviTEC.Messaging;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace ConviTEC.Web.Infraestructura;
 
 /// <summary>
-/// Servicio en segundo plano que conecta la sede a RabbitMQ sin bloquear el arranque de la API:
-/// registra el procesador de mensajes, conecta con reintentos y, cada vez que (re)conecta, publica el inventario
-/// propio y pide el de las demás (SolicitudSincronizacion).
+/// Servicio en segundo plano de la sede:
+/// <list type="number">
+/// <item>Al arrancar: genera las ventas que hayan quedado pendientes (pedidos entregados sin venta).</item>
+/// <item>Conecta a RabbitMQ con reintentos, sin bloquear el arranque de la API.</item>
+/// <item>Cada vez que (re)conecta: publica el inventario propio, pide el de las demás sedes y recupera los pedidos
+/// interrumpidos (cancela los que quedaron a medio reservar y reenvía confirmaciones pendientes).</item>
+/// </list>
 /// </summary>
 public sealed class ServicioMensajeriaSede : BackgroundService
 {
     private readonly BusRabbitMq _bus;
     private readonly ProcesadorMensajesSede _procesador;
+    private readonly ServicioPedidos _pedidos;
+    private readonly ServicioEntregas _entregas;
+    private readonly ILogger<ServicioMensajeriaSede> _logger;
 
-    public ServicioMensajeriaSede(BusRabbitMq bus, ProcesadorMensajesSede procesador)
+    public ServicioMensajeriaSede(BusRabbitMq bus, ProcesadorMensajesSede procesador, ServicioPedidos pedidos,
+        ServicioEntregas entregas, ILogger<ServicioMensajeriaSede> logger)
     {
         _bus = bus;
         _procesador = procesador;
+        _pedidos = pedidos;
+        _entregas = entregas;
+        _logger = logger;
     }
 
     protected override Task ExecuteAsync(CancellationToken detener)
     {
+        int ventas = _entregas.RegistrarVentasFaltantes();
+        if (ventas > 0)
+        {
+            _logger.LogWarning("Se registraron {Ventas} venta(s) que habían quedado pendientes.", ventas);
+        }
+
         _procesador.Conectar();
-        _bus.Conectado += () => _procesador.SincronizarAsync(detener);
+        _bus.Conectado += () => AlConectarAsync(detener);
         return _bus.IniciarAsync(detener);
+    }
+
+    private async Task AlConectarAsync(CancellationToken detener)
+    {
+        await _procesador.SincronizarAsync(detener).ConfigureAwait(false);
+        ResultadoRecuperacion recuperacion = await _pedidos.RecuperarAsync(detener).ConfigureAwait(false);
+        if (recuperacion.PedidosCancelados > 0 || recuperacion.ConfirmacionesReenviadas > 0)
+        {
+            _logger.LogInformation("Recuperación: {Cancelados} pedido(s) interrumpido(s) cancelado(s), {Confirmaciones} confirmación(es) reenviada(s).",
+                recuperacion.PedidosCancelados, recuperacion.ConfirmacionesReenviadas);
+        }
     }
 }
