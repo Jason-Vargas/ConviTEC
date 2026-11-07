@@ -49,6 +49,47 @@ internal static class MapeadorDtos
     public static ItemInventario AItemInventario(ItemInventarioDto dto) =>
         new(AProducto(dto.Producto), dto.Cantidad, dto.CantidadReservada);
 
+    // ---------------- Reservas ----------------
+
+    public static ReservaDto ADto(ReservaInventario reserva)
+    {
+        LineaReserva[] lineas = reserva.ObtenerLineas();
+        var lineasDto = new LineaReservaDto[lineas.Length];
+        for (int i = 0; i < lineas.Length; i++)
+        {
+            lineasDto[i] = new LineaReservaDto { CodigoProducto = lineas[i].CodigoProducto, Cantidad = lineas[i].Cantidad };
+        }
+
+        return new ReservaDto
+        {
+            IdPedido = reserva.IdPedido,
+            SedeCoordinadora = reserva.SedeCoordinadora,
+            Estado = reserva.Estado.ToString(),
+            Lineas = lineasDto,
+            FechaCreacion = reserva.FechaCreacion,
+            FechaActualizacion = reserva.FechaActualizacion,
+            Motivo = reserva.Motivo,
+        };
+    }
+
+    public static ReservaInventario AReserva(ReservaDto dto)
+    {
+        if (!Enum.TryParse(dto.Estado, ignoreCase: true, out EstadoReserva estado) || !Enum.IsDefined(estado))
+        {
+            throw new ArgumentException($"Estado de reserva desconocido: '{dto.Estado}'.");
+        }
+
+        LineaReservaDto?[] lineasDto = dto.Lineas ?? Array.Empty<LineaReservaDto?>();
+        var lineas = new LineaReserva[lineasDto.Length];
+        for (int i = 0; i < lineasDto.Length; i++)
+        {
+            LineaReservaDto linea = lineasDto[i] ?? throw new ArgumentException("La reserva contiene una línea nula.");
+            lineas[i] = new LineaReserva(linea.CodigoProducto!, linea.Cantidad);
+        }
+        return ReservaInventario.Restaurar(dto.IdPedido!, dto.SedeCoordinadora!, lineas, estado,
+            dto.FechaCreacion, dto.FechaActualizacion, dto.Motivo);
+    }
+
     // ---------------- Pedidos ----------------
 
     public static PedidoDto ADto(Pedido pedido)

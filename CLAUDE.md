@@ -58,7 +58,8 @@ ConviTEC.sln
 global.json                 -> fija el SDK .NET 8
 Directory.Build.props       -> net8.0, nullable, sin ImplicitUsings, analizador de APIs prohibidas
 BannedSymbols.txt           -> APIs prohibidas (reglas 1 y 2)
-docker-compose.yml          -> RabbitMQ para desarrollo (usuario convitec/convitec)
+docker-compose.yml          -> RabbitMQ con panel web (usuario convitec/convitec)
+docs/despliegue.md          -> cómo correr las sedes en varias computadoras
 src/
   ConviTEC.DataStructures   -> estructuras propias (listas, pilas, colas, heap, tabla hash, grafo...). Sin dependencias.
   ConviTEC.Domain           -> entidades (Sede, Producto, Existencia, Ruta, ...). -> DataStructures
@@ -75,7 +76,7 @@ data/
     catalogo.json           -> 16 productos
     inventarios/inventario-<CODIGO>.json -> inventario inicial por sede
   <CODIGO>/                 -> datos de la sede en tiempo de ejecución (ignorado por git)
-    inventario.json, pedidos.json, ventas.json, inventario_global.json
+    inventario.json (existencias + reservas + mensajes procesados), pedidos.json, ventas.json, inventario_global.json
 ```
 
 Dirección de dependencias: `Web -> {Persistence, Messaging} -> Core -> Domain -> DataStructures`.
@@ -143,14 +144,41 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
   `ConfiguracionRedInvalidaException`; las rutas o sedes inválidas se omiten con advertencia.
 - Valores de referencia: San José→Limón = 180 (vía Cartago–Paraíso–Turrialba), Cartago→Limón = 135.
 
+## Mensajería entre sedes (`Core.Mensajeria`, `Core.Reservas`, `ConviTEC.Messaging`)
+
+- Core solo conoce `IBusMensajes` (publicar y manejador de entrada); `BusRabbitMq` (Messaging) lo implementa.
+  En las pruebas se usa `BusEnMemoria` (tests/Mensajeria), sin RabbitMQ.
+- Topología: exchange `convitec.directo` (direct) → cola durable `sede.{CODIGO}` (routing key = código);
+  exchange `convitec.broadcast` (fanout) → cola durable `sede.{CODIGO}.difusion`. Mensajes persistentes,
+  confirmaciones del publicador, ack manual después de procesar, prefetch 1 (orden de llegada).
+- Sobre `MensajeSede`: Tipo, IdMensaje, IdCorrelacion, SedeOrigen, SedeDestino (null = difusión), Timestamp (UTC),
+  Carga tipada (`Core.Mensajeria.Cargas`). `SerializadorMensajes` (Messaging) lo convierte a JSON; un mensaje mal
+  formado se registra y se descarta.
+- Tipos: SolicitudReserva, RespuestaReserva, ConfirmarReserva, LiberarReserva, ActualizacionInventario (instantánea
+  completa del disponible), SolicitudSincronizacion (al conectar).
+- **Regla de propiedad**: solo `ParticipanteReservas` modifica el inventario local (con un `SemaphoreSlim`, para que
+  dos pedidos no reserven el mismo stock) y difunde la instantánea tras cada cambio. Las demás sedes solo
+  actualizan su copia (`inventario_global.json`) en `ProcesadorMensajesSede`; ignoran actualizaciones más viejas.
+- Dos fases: `CoordinadorReservas.ReservarAsync` (solicitudes en paralelo; plazo `PlazoRespuestaSegundos`; sin
+  respuesta = rechazo) → `ConfirmarAsync` o, si falla, liberación automática de las que aceptaron o no respondieron.
+  La sede local se reserva directamente, sin mensaje.
+- Reservas (`Domain.Inventarios.ReservaInventario`, inmutable) e Ids de mensajes procesados se guardan en
+  `inventario.json` junto con las existencias: **una sola escritura atómica por operación**. Idempotencia doble: por
+  IdMensaje y por estado de la reserva del pedido. Liberar sin reserva deja una "lápida", que rechaza una solicitud tardía.
+- Errores: broker caído → `ComunicacionNoDisponibleException`; reintentos de conexión al arrancar y recuperación
+  automática después; error al procesar → se reencola una vez.
+- Despliegue en varias PCs: ver `docs/despliegue.md`.
+
 ## Configuración por sede
 
 Sección `ConviTEC` de `src/ConviTEC.Web/appsettings.json`, sobreescribible por variables de entorno
-(`ConviTEC__SedeLocal=LIB`, `ConviTEC__RabbitMQ__Host=192.168.1.10`, ...) o argumentos de línea de comandos.
+(`ConviTEC__CodigoSede=LIB`, `ConviTEC__RabbitMQ__Host=192.168.1.10`, ...) o argumentos (`--ConviTEC:CodigoSede=LIB`).
+Se lee en `Web/Configuracion/OpcionesSede` y se valida al arrancar (sede inexistente → la sede no arranca).
 
-- `SedeLocal`: código de la sede que ejecuta esta instancia (debe existir en `grafo.json`).
+- `CodigoSede`: código de la sede que ejecuta esta instancia (debe existir en `grafo.json`).
 - `DirectorioDatos`: carpeta raíz de datos; la sede usa `{DirectorioDatos}/{SEDE}/` y la semilla `{DirectorioDatos}/seed/`.
-- `RabbitMQ`: `Host`, `Puerto`, `Usuario`, `Clave`, `VirtualHost`, `Exchange`.
+- `PuertoHttp` (opcional): escucha en `http://0.0.0.0:{puerto}`. `PlazoRespuestaSegundos`: espera de reservas (5).
+- `RabbitMQ`: `Host`, `Puerto`, `Usuario`, `Clave`, `VirtualHost`, `ExchangeDirecto`, `ExchangeDifusion`, `SegundosEntreReintentos`.
 
 `launchSettings.json` trae un perfil por sede: Liberia (5101), Alajuela (5102), SanJose (5103), Limon (5104).
 
@@ -161,7 +189,7 @@ dotnet build ConviTEC.sln
 dotnet test ConviTEC.sln
 docker compose up -d                                              # RabbitMQ local
 dotnet run --project src/ConviTEC.Web --launch-profile Liberia    # una sede
-dotnet run --project src/ConviTEC.Web --urls http://0.0.0.0:5101 --ConviTEC:SedeLocal=LIB   # otra máquina
+dotnet run --project src/ConviTEC.Web -- --ConviTEC:CodigoSede=LIB --ConviTEC:PuertoHttp=5101 --ConviTEC:RabbitMQ:Host=192.168.1.50   # otra PC
 ```
 
 ## Flujo de trabajo con git

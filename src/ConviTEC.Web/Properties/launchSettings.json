@@ -8,7 +8,7 @@
       "applicationUrl": "http://localhost:5101",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "ConviTEC__SedeLocal": "LIB"
+        "ConviTEC__CodigoSede": "LIB"
       }
     },
     "Alajuela": {
@@ -18,7 +18,7 @@
       "applicationUrl": "http://localhost:5102",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "ConviTEC__SedeLocal": "ALA"
+        "ConviTEC__CodigoSede": "ALA"
       }
     },
     "SanJose": {
@@ -28,7 +28,7 @@
       "applicationUrl": "http://localhost:5103",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "ConviTEC__SedeLocal": "SJO"
+        "ConviTEC__CodigoSede": "SJO"
       }
     },
     "Limon": {
@@ -38,7 +38,7 @@
       "applicationUrl": "http://localhost:5104",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "ConviTEC__SedeLocal": "LIM"
+        "ConviTEC__CodigoSede": "LIM"
       }
     }
   }

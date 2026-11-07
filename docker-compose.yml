@@ -1,15 +1,35 @@
-# Broker RabbitMQ para desarrollo local.
-# Uso: docker compose up -d   -> AMQP en 5672, panel de administración en http://localhost:15672 (convitec/convitec)
-# En un despliegue con varias computadoras, las sedes apuntan (ConviTEC__RabbitMQ__Host)
-# a la IP de la máquina que ejecuta el broker.
-# Nota: RabbitMQ bloquea al usuario "guest" para conexiones remotas; por eso se usa "convitec".
+# =============================================================================
+# Broker RabbitMQ para ConviTEC (con interfaz web de administración).
+#
+#   docker compose up -d          # levantar
+#   docker compose logs -f        # ver logs
+#   docker compose down           # detener (los datos se conservan en el volumen)
+#
+#   AMQP (las sedes se conectan aquí):   <IP-de-esta-PC>:5672
+#   Panel de administración:             http://<IP-de-esta-PC>:15672   (convitec / convitec)
+#
+# Para sedes en otras computadoras: ver docs/despliegue.md
+# Nota: RabbitMQ bloquea al usuario "guest" en conexiones remotas; por eso se crea el usuario "convitec".
+# =============================================================================
 services:
   rabbitmq:
     image: rabbitmq:3.13-management
     container_name: convitec-rabbitmq
+    hostname: convitec-rabbitmq        # Fijo: RabbitMQ guarda sus datos por nombre de nodo.
+    restart: unless-stopped
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # Panel web
     environment:
       RABBITMQ_DEFAULT_USER: convitec
       RABBITMQ_DEFAULT_PASS: convitec
+    volumes:
+      - convitec-rabbitmq-datos:/var/lib/rabbitmq   # Colas durables y mensajes persistentes sobreviven a reinicios.
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  convitec-rabbitmq-datos:
