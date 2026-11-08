@@ -190,6 +190,13 @@ Orquestan todo; la API (Web) solo debe llamar a estos servicios.
   `EjecutarSiguienteEntrega` (paso a paso: se pasa la ubicación y el acumulado anteriores) y `EjecutarRecorridoCompleto`.
   Al entregar: Entregado + FechaEntrega + TiempoTraslado (tramo) y una `Venta` en la sede receptora (líneas partidas
   combinadas). Guarda el pedido y luego la venta; `RegistrarVentasFaltantes` (al arrancar) completa las que falten.
+- `ServicioEstadisticas` (`Core.Estadisticas`, solo lectura, solo `IRepositorioSede`): historial de ventas e historial
+  de pedidos (filtro opcional por estado) ordenables por fecha (`OrdenFecha`, por defecto lo más reciente primero;
+  empate por Id); pendientes (los más antiguos primero); ingresos totales; ingresos por producto y producto estrella
+  (AVL por código con Σ cantidad × precio de cada venta; empate → todos, por código; sin ventas → resultado explícito);
+  peores pedidos (₡ / min de tramo, MergeSort ascendente, empate → más antiguo y luego Id). **Tiempo 0** (entrega en la
+  propia sede): rendimiento indefinido (`null`), fuera del ranking y reportado aparte en `ObtenerSinTraslado()`.
+  Solo cuenta pedidos con `SedeReceptora` = la sede (el repositorio guarda también pedidos ajenos en los que participa).
 
 ## Configuración por sede
 
