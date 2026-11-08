@@ -60,6 +60,7 @@ Directory.Build.props       -> net8.0, nullable, sin ImplicitUsings, analizador 
 BannedSymbols.txt           -> APIs prohibidas (reglas 1 y 2)
 docker-compose.yml          -> RabbitMQ con panel web (usuario convitec/convitec)
 docs/despliegue.md          -> cómo correr las sedes en varias computadoras
+run-sedes.ps1 / run-sedes.sh -> levantan todas (o algunas) sedes en esta PC; leen las sedes de data/grafo.json
 src/
   ConviTEC.DataStructures   -> estructuras propias (listas, pilas, colas, heap, tabla hash, grafo...). Sin dependencias.
   ConviTEC.Domain           -> entidades (Sede, Producto, Existencia, Ruta, ...). -> DataStructures
@@ -69,7 +70,7 @@ src/
   ConviTEC.Messaging        -> implementación RabbitMQ (RabbitMQ.Client 7.x, API async). -> DataStructures, Domain, Core
   ConviTEC.Web              -> minimal API + wwwroot (frontend). Composición de dependencias. -> todos
 tests/
-  ConviTEC.Tests            -> xUnit
+  ConviTEC.Tests            -> xUnit (Web/: API real en memoria con WebApplicationFactory + BusEnMemoria)
 data/
   grafo.json                -> sedes (código + ubicacionNodo) y 15 rutas { id, origen, destino, tiempo (min) }
   seed/                     -> SEMILLA versionada (solo lectura)
@@ -198,11 +199,37 @@ Orquestan todo; la API (Web) solo debe llamar a estos servicios.
   propia sede): rendimiento indefinido (`null`), fuera del ranking y reportado aparte en `ObtenerSinTraslado()`.
   Solo cuenta pedidos con `SedeReceptora` = la sede (el repositorio guarda también pedidos ajenos en los que participa).
 
+## API y frontend (`ConviTEC.Web`)
+
+- `Api/Endpoints/*`: una clase por área; solo llaman servicios de Core y `MapeadorDtos` (dominio → DTO).
+  `Api/Dtos/*`: records con arreglos `T[]` (las solicitudes son clases con propiedades opcionales, para validar y
+  reportar en español). JSON camelCase, enums como texto.
+- Rutas: `GET /api/sede` (alias `/api/salud`), `/api/grafo`, `/api/inventario/local`, `POST /api/inventario/agregar`
+  (producto conocido → suma unidades; desconocido → exige nombre, categoría y precio), `/api/catalogo/global`,
+  `POST /api/pedidos`, `GET /api/pedidos?estado=&orden=asc|desc`, `/api/pedidos/pendientes`, `/api/entregas/siguiente?desde=&acumulado=`,
+  `/api/entregas/plan`, `POST /api/entregas/entregar-siguiente` (cuerpo opcional `{desde, tiempoAcumulado}`),
+  `POST /api/entregas/recorrido-completo`, `/api/ventas?orden=`, `/api/estadisticas/producto-estrella`,
+  `/api/estadisticas/ingresos-por-producto`, `/api/estadisticas/peores-pedidos?n=5`.
+- `POST /api/pedidos` responde siempre `ResultadoPedidoDto`: **201** aceptado · **400** inválido (no se crea) ·
+  **422** rechazado por negocio (queda Cancelado con motivo).
+- Errores: `ManejadorErroresApi` (middleware) traduce excepciones a `ErrorDto {estado, error, detalles[]}`:
+  400 `SolicitudInvalidaException`/`ArgumentException`/JSON inválido · 404 `ElementoNoEncontradoException` ·
+  409 duplicado/stock/transición · 503 `ComunicacionNoDisponibleException` · 500 persistencia o inesperado (sin
+  detalles internos). La ruta comodín `/api/{**resto}` responde 404, 405 (otro método) o 415 (cuerpo sin JSON).
+- Entregas paso a paso: el servidor no guarda el progreso; el cliente reenvía `UbicacionFinal` y `TiempoTotalMinutos`.
+  Salida = ahora − acumulado, así cada llegada es ahora + tramo (nunca antes de la creación del pedido).
+- Frontend (`wwwroot`, JS vanilla en módulos): `js/api.js` (fetch + `ErrorApi`), `js/grafo.js` (SVG; posiciones por
+  fuerzas deterministas, una franja por componente conexa y rotación por eje principal; no hay coordenadas en
+  grafo.json), `js/app.js` (pestañas por `#hash`, catálogo global refrescado cada 5 s con celdas que cambian
+  resaltadas, estado del recorrido en `sessionStorage`). Todo texto de la API se escapa (`esc`).
+
 ## Configuración por sede
 
 Sección `ConviTEC` de `src/ConviTEC.Web/appsettings.json`, sobreescribible por variables de entorno
 (`ConviTEC__CodigoSede=LIB`, `ConviTEC__RabbitMQ__Host=192.168.1.10`, ...) o argumentos (`--ConviTEC:CodigoSede=LIB`).
-Se lee en `Web/Configuracion/OpcionesSede` y se valida al arrancar (sede inexistente → la sede no arranca).
+Se lee en `Web/Configuracion/OpcionesSede` y se valida al arrancar (sede inexistente → la sede no arranca y lista las
+disponibles). Atajos de línea de comandos (`Web/Configuracion/ArgumentosSede`): `--sede`, `--puerto`, `--rabbit`,
+`--rabbit-puerto`, `--datos` (forma `--sede SJO` o `--sede=SJO`).
 
 - `CodigoSede`: código de la sede que ejecuta esta instancia (debe existir en `grafo.json`).
 - `DirectorioDatos`: carpeta raíz de datos; la sede usa `{DirectorioDatos}/{SEDE}/` y la semilla `{DirectorioDatos}/seed/`.
@@ -218,7 +245,9 @@ dotnet build ConviTEC.sln
 dotnet test ConviTEC.sln
 docker compose up -d                                              # RabbitMQ local
 dotnet run --project src/ConviTEC.Web --launch-profile Liberia    # una sede
-dotnet run --project src/ConviTEC.Web -- --ConviTEC:CodigoSede=LIB --ConviTEC:PuertoHttp=5101 --ConviTEC:RabbitMQ:Host=192.168.1.50   # otra PC
+dotnet run --project src/ConviTEC.Web -- --sede SJO --puerto 5103 --rabbit 192.168.1.50   # atajos (otra PC)
+.un-sedes.ps1 -IniciarRabbit -AbrirNavegador                    # todas las sedes en esta PC (Windows, una ventana c/u)
+./run-sedes.sh --iniciar-rabbit                                   # ídem en bash (logs/<SEDE>.log, Ctrl+C detiene)
 ```
 
 ## Flujo de trabajo con git
