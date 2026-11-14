@@ -1,0 +1,20 @@
+{
+  "productos": [
+    { "codigo": "P001", "nombre": "Arroz blanco 1 kg",       "descripcion": "Arroz grano entero 99%, bolsa de 1 kg.",               "categoria": "Granos",          "precio": 1350 },
+    { "codigo": "P002", "nombre": "Frijoles negros 900 g",   "descripcion": "Frijoles negros secos seleccionados.",                 "categoria": "Granos",          "precio": 1600 },
+    { "codigo": "P003", "nombre": "Café molido 500 g",       "descripcion": "Café 100% costarricense, tueste oscuro.",              "categoria": "Abarrotes",       "precio": 3200 },
+    { "codigo": "P004", "nombre": "Leche entera 1 L",        "descripcion": "Leche UHT entera en caja de 1 litro.",                 "categoria": "Lácteos y huevos", "precio": 950 },
+    { "codigo": "P005", "nombre": "Huevos (cartón de 30)",   "descripcion": "Huevos blancos medianos.",                             "categoria": "Lácteos y huevos", "precio": 4100 },
+    { "codigo": "P006", "nombre": "Aceite vegetal 1 L",      "descripcion": "Aceite de soya para cocinar.",                         "categoria": "Abarrotes",       "precio": 2300 },
+    { "codigo": "P007", "nombre": "Azúcar 2 kg",             "descripcion": "Azúcar blanca refinada.",                              "categoria": "Abarrotes",       "precio": 1900 },
+    { "codigo": "P008", "nombre": "Pan cuadrado blanco",     "descripcion": "Pan de molde, 20 rebanadas.",                          "categoria": "Panadería",       "precio": 1450 },
+    { "codigo": "P009", "nombre": "Agua embotellada 600 ml", "descripcion": "Agua purificada sin gas.",                             "categoria": "Bebidas",         "precio": 600 },
+    { "codigo": "P010", "nombre": "Refresco de cola 2 L",    "descripcion": "Bebida gaseosa sabor cola.",                           "categoria": "Bebidas",         "precio": 1500 },
+    { "codigo": "P011", "nombre": "Papas tostadas 150 g",    "descripcion": "Papas fritas con sal en bolsa.",                       "categoria": "Snacks",          "precio": 1200 },
+    { "codigo": "P012", "nombre": "Papel higiénico (4)",     "descripcion": "Paquete de 4 rollos doble hoja.",                      "categoria": "Higiene",         "precio": 2100 },
+    { "codigo": "P013", "nombre": "Rosquillas de maíz 200 g", "descripcion": "Rosquillas guanacastecas horneadas. Solo en Liberia.", "categoria": "Panadería",       "precio": 1300 },
+    { "codigo": "P014", "nombre": "Pan bon 500 g",           "descripcion": "Pan dulce caribeño con frutas. Solo en Limón.",        "categoria": "Panadería",       "precio": 1800 },
+    { "codigo": "P015", "nombre": "Helado de vainilla 1 L",  "descripcion": "Helado cremoso. Solo en San José (requiere congelador).", "categoria": "Congelados",   "precio": 3500 },
+    { "codigo": "P016", "nombre": "Cajeta de leche 250 g",   "descripcion": "Dulce de leche artesanal. Solo en Alajuela.",          "categoria": "Dulces",          "precio": 1100 }
+  ]
+}

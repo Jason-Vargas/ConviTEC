@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Entidades del dominio (Sede, Producto, Inventario, Ruta, Pedido...). -->
+  <!-- Entidades del dominio (Producto, Sede, ItemInventario, Pedido, Venta...). Validan sus datos al construirse. -->
 
   <ItemGroup>
     <ProjectReference Include="..\ConviTEC.DataStructures\ConviTEC.DataStructures.csproj" />

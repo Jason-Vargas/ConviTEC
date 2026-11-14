@@ -486,6 +486,9 @@ $RECYCLE.BIN/
 # ---------------------------------------------------------------------------
 # ConviTEC
 # ---------------------------------------------------------------------------
-# Datos generados en tiempo de ejecución por cada sede (los de ejemplo viven en data/)
-datos-sede/
+# Datos generados en tiempo de ejecución por cada sede: data/<CODIGO>/
+# (la semilla versionada vive en data/seed/ y el grafo en data/grafo.json)
+data/*/
+!data/seed/
 *.local.json
+*.json.tmp
