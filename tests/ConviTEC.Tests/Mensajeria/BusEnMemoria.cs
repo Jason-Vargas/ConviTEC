@@ -143,9 +143,12 @@ internal sealed class BusEnMemoria : IBusMensajes
 
     public void EstablecerManejador(Func<MensajeSede, CancellationToken, Task> manejador) => _manejador = manejador;
 
+    /// <summary>Si devuelve true para un mensaje, publicarlo falla como si el broker se hubiera caído en ese momento.</summary>
+    public Func<MensajeSede, bool>? FallarPublicacionSi { get; set; }
+
     public Task PublicarAsync(MensajeSede mensaje, CancellationToken cancelacion = default)
     {
-        if (!EstaConectado)
+        if (!EstaConectado || (FallarPublicacionSi?.Invoke(mensaje) ?? false))
         {
             throw new ComunicacionNoDisponibleException($"Bus simulado de {Sede} desconectado.");
         }

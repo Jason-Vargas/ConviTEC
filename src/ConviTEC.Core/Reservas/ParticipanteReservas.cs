@@ -4,7 +4,9 @@ using System.Threading.Tasks;
 using ConviTEC.Core.Mensajeria;
 using ConviTEC.Core.Mensajeria.Cargas;
 using ConviTEC.Core.Persistencia;
+using ConviTEC.DataStructures.Comun;
 using ConviTEC.DataStructures.Lineales;
+using ConviTEC.Domain.Catalogo;
 using ConviTEC.Domain.Inventarios;
 using Microsoft.Extensions.Logging;
 
@@ -222,6 +224,67 @@ public sealed class ParticipanteReservas
             await PublicarInventarioAsync(null, cancelacion).ConfigureAwait(false);
         }
         return resultado;
+    }
+
+    // =====================================================================
+    // Reabastecimiento (también pasa por aquí: es el único que modifica el inventario)
+    // =====================================================================
+
+    /// <summary>
+    /// Suma unidades a un producto que la sede ya tiene. Lanza <c>ElementoNoEncontradoException</c> si no lo tiene
+    /// y ArgumentOutOfRangeException si <paramref name="unidades"/> ≤ 0. Persiste y difunde el inventario.
+    /// </summary>
+    public async Task<ItemInventario> AgregarExistenciasAsync(string codigoProducto, int unidades, CancellationToken cancelacion = default)
+    {
+        if (unidades <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(unidades), unidades, "Las unidades a agregar deben ser mayores que cero.");
+        }
+
+        ItemInventario actualizado;
+        await _cerrojo.WaitAsync(cancelacion).ConfigureAwait(false);
+        try
+        {
+            actualizado = Copiar(_repositorio.ObtenerItem(codigoProducto));
+            actualizado.AgregarExistencias(unidades);
+            _repositorio.GuardarItem(actualizado);
+        }
+        finally
+        {
+            _cerrojo.Release();
+        }
+
+        _logger.LogInformation("Se agregaron {Unidades} unidades de {Producto} en {Sede}.", unidades, actualizado.CodigoProducto, CodigoSede);
+        await PublicarInventarioAsync(null, cancelacion).ConfigureAwait(false);
+        return actualizado;
+    }
+
+    /// <summary>
+    /// Registra en la sede un producto que no tenía (cantidad inicial ≥ 0). Lanza <c>ClaveDuplicadaException</c> si ya
+    /// lo tiene. Persiste y difunde el inventario.
+    /// </summary>
+    public async Task<ItemInventario> RegistrarProductoAsync(Producto producto, int cantidadInicial, CancellationToken cancelacion = default)
+    {
+        ArgumentNullException.ThrowIfNull(producto);
+        var nuevo = new ItemInventario(producto, cantidadInicial); // Valida cantidad ≥ 0.
+
+        await _cerrojo.WaitAsync(cancelacion).ConfigureAwait(false);
+        try
+        {
+            if (_repositorio.IntentarObtenerItem(producto.Codigo, out _))
+            {
+                throw new ClaveDuplicadaException(producto.Codigo);
+            }
+            _repositorio.GuardarItem(nuevo);
+        }
+        finally
+        {
+            _cerrojo.Release();
+        }
+
+        _logger.LogInformation("Producto {Producto} registrado en {Sede} con {Cantidad} unidades.", producto.Codigo, CodigoSede, cantidadInicial);
+        await PublicarInventarioAsync(null, cancelacion).ConfigureAwait(false);
+        return nuevo;
     }
 
     // =====================================================================

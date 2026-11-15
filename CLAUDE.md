@@ -105,7 +105,7 @@ Convención de errores: las operaciones que deben devolver un valor lanzan excep
 |---|---|---|
 | `Catalogo` | `Producto` | Inmutable; código único normalizado a MAYÚSCULAS; precio ≥ 0; igualdad por código. |
 | `Sedes` | `Sede` | `Codigo`, `Nombre`, `UbicacionNodo` (vértice del grafo). |
-| `Inventarios` | `ItemInventario` | `Disponible = Cantidad - CantidadReservada`. `Reservar` → `StockInsuficienteException`; `LiberarReserva` (cancelación); `ConfirmarSalida` (entrega). |
+| `Inventarios` | `ItemInventario` | `Disponible = Cantidad - CantidadReservada`. `Reservar` → `StockInsuficienteException`; `LiberarReserva` (cancelación); `ConfirmarSalida` (al aceptar el pedido). |
 | `Inventarios` | `InventarioRemoto`, `ExistenciaRemota` | Instantánea inmutable del inventario de OTRA sede (AVL por producto). |
 | `Pedidos` | `Pedido`, `LineaPedido`, `EstadoPedido` | Estados `Reservando → PendienteEntrega → Entregado`, o `→ Cancelado` (con motivo). Transición inválida → `TransicionEstadoInvalidaException`. Líneas solo en `Reservando`; mismo producto desde varias sedes = línea partida; producto+sede repetido se rechaza. `SedesParticipantes` se calcula desde el detalle. |
 | `Ventas` | `Venta`, `LineaVenta` | Se genera al entregar; identificada por `IdPedido` (una por pedido y sede); ≥ 1 línea. |
@@ -168,6 +168,28 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
 - Errores: broker caído → `ComunicacionNoDisponibleException`; reintentos de conexión al arrancar y recuperación
   automática después; error al procesar → se reencola una vez.
 - Despliegue en varias PCs: ver `docs/despliegue.md`.
+
+## Servicios de negocio (`Core.Inventario`, `Core.Pedidos`, `Core.Entregas`)
+
+Orquestan todo; la API (Web) solo debe llamar a estos servicios.
+
+- `ServicioInventario`: inventario local (in-orden del AVL); `AgregarUnidadesAsync` (si la sede no tenía el producto
+  pero está en el catálogo global, lo registra con esos datos); `RegistrarProductoNuevoAsync` (código inexistente en
+  todo el catálogo); `ObtenerCatalogoGlobal` (cada producto con una entrada por sede de la red: local exacta + copias,
+  con `TieneDatos`). Toda modificación pasa por `ParticipanteReservas` (cerrojo, persistencia y difusión).
+- `ServicioPedidos.RegistrarPedidoAsync(lineas, destino)`:
+  1. Valida y reporta TODOS los errores (sin crear pedido ni consumir Id); combina productos repetidos.
+  2. Destino inalcanzable → Cancelado con la componente ("Liberia solo puede entregar en su componente: Liberia, Cañas").
+  3. `PlanificadorAbastecimiento`: local primero; luego sedes **alcanzables** de mayor disponibilidad (MergeSort;
+     empate por código), partiendo cantidades. No alcanza → Cancelado con lo que falta.
+  4. Guarda el pedido en Reservando → `CoordinadorReservas` (si algo falla libera todo → Cancelado con motivo).
+  5. Confirma en todas → **PendienteEntrega con stock ya descontado**. Confirmación no publicada → aceptado con advertencia.
+  `RecuperarAsync` (al conectar): cancela y libera los pedidos que quedaron en Reservando y reenvía ConfirmarReserva de
+  los PendienteEntrega (idempotente).
+- `ServicioEntregas`: pendientes propios; `CalcularSiguienteEntrega` y `PlanificarRecorrido` (sin efectos);
+  `EjecutarSiguienteEntrega` (paso a paso: se pasa la ubicación y el acumulado anteriores) y `EjecutarRecorridoCompleto`.
+  Al entregar: Entregado + FechaEntrega + TiempoTraslado (tramo) y una `Venta` en la sede receptora (líneas partidas
+  combinadas). Guarda el pedido y luego la venta; `RegistrarVentasFaltantes` (al arrancar) completa las que falten.
 
 ## Configuración por sede
 

@@ -1,0 +1,232 @@
+using System;
+using ConviTEC.Core.Inventario;
+using ConviTEC.Core.Persistencia;
+using ConviTEC.Core.Red;
+using ConviTEC.DataStructures.Arboles;
+using ConviTEC.DataStructures.Lineales;
+using ConviTEC.Domain.Pedidos;
+using ConviTEC.Domain.Ventas;
+using Microsoft.Extensions.Logging;
+
+namespace ConviTEC.Core.Entregas;
+
+/// <summary>
+/// Entregas de los pedidos de la sede (los que ella recibió y están PendienteEntrega), con el
+/// <see cref="PlanificadorEntregas"/> voraz:
+/// <list type="bullet">
+/// <item>Consultas sin efectos: pendientes, siguiente entrega (paso a paso) y recorrido completo planificado.</item>
+/// <item>Ejecución: <see cref="EjecutarSiguienteEntrega"/> (una parada) o <see cref="EjecutarRecorridoCompleto"/>.
+/// Cada pedido entregado pasa a Entregado con FechaEntrega y TiempoTraslado (tiempo del tramo) y se registra su
+/// <see cref="Venta"/> en la sede receptora. Todo se persiste.</item>
+/// </list>
+/// <para>
+/// El stock ya se descontó al aceptar el pedido (fase 2 del protocolo de reservas), así que entregar no toca el inventario.
+/// Las ejecuciones se serializan con un candado para que dos llamadas simultáneas no entreguen el mismo pedido.
+/// </para>
+/// <para>
+/// Orden de guardado: primero el pedido (Entregado) y luego la venta. Si la sede se cae entre ambos, al arrancar
+/// <see cref="RegistrarVentasFaltantes"/> genera las ventas que falten (es idempotente: una venta por pedido).
+/// </para>
+/// </summary>
+public sealed class ServicioEntregas
+{
+    private readonly IRepositorioSede _repositorio;
+    private readonly GrafoDistribucion _grafo;
+    private readonly PlanificadorEntregas _planificador;
+    private readonly ServicioInventario _inventario;
+    private readonly ILogger<ServicioEntregas> _logger;
+    private readonly object _candado = new();
+
+    public ServicioEntregas(IRepositorioSede repositorio, GrafoDistribucion grafo, PlanificadorEntregas planificador,
+        ServicioInventario inventario, ILogger<ServicioEntregas> logger)
+    {
+        _repositorio = repositorio ?? throw new ArgumentNullException(nameof(repositorio));
+        _grafo = grafo ?? throw new ArgumentNullException(nameof(grafo));
+        _planificador = planificador ?? throw new ArgumentNullException(nameof(planificador));
+        _inventario = inventario ?? throw new ArgumentNullException(nameof(inventario));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    }
+
+    public string CodigoSede => _repositorio.CodigoSede;
+
+    /// <summary>Vértice de la red donde está la sede (punto de partida de los recorridos).</summary>
+    public string UbicacionSede => _grafo.ObtenerSede(CodigoSede).UbicacionNodo;
+
+    // =====================================================================
+    // Consultas (sin efectos)
+    // =====================================================================
+
+    /// <summary>Pedidos recibidos por esta sede en estado PendienteEntrega, ordenados por Id.</summary>
+    public Pedido[] ObtenerPendientes()
+    {
+        var pendientes = new ListaEnlazada<Pedido>();
+        foreach (Pedido pedido in _repositorio.ObtenerPedidos())
+        {
+            if (pedido.SedeReceptora == CodigoSede && pedido.Estado == EstadoPedido.PendienteEntrega)
+            {
+                pendientes.AgregarAlFinal(pedido);
+            }
+        }
+        return pendientes.ToArray();
+    }
+
+    /// <summary>
+    /// Próxima parada desde <paramref name="ubicacionActual"/> (por defecto, la sede) sin entregar nada.
+    /// </summary>
+    public SiguienteEntrega CalcularSiguienteEntrega(string? ubicacionActual = null, int tiempoAcumuladoPrevio = 0)
+    {
+        return _planificador.CalcularSiguienteEntrega(ubicacionActual ?? UbicacionSede, ObtenerPendientes(), tiempoAcumuladoPrevio);
+    }
+
+    /// <summary>Recorrido completo planificado desde la sede, sin entregar nada.</summary>
+    public RecorridoEntregas PlanificarRecorrido()
+    {
+        return _planificador.PlanificarRecorrido(UbicacionSede, ObtenerPendientes());
+    }
+
+    // =====================================================================
+    // Ejecución
+    // =====================================================================
+
+    /// <summary>
+    /// Ejecuta UNA parada: la siguiente desde <paramref name="ubicacionActual"/> (por defecto, la sede).
+    /// <paramref name="fechaSalida"/> es el momento en que salió el repartidor de la sede; la llegada se calcula como
+    /// salida + acumulado. Para continuar el recorrido, pase <see cref="ResultadoEntregas.UbicacionFinal"/> y
+    /// <see cref="ResultadoEntregas.TiempoTotalMinutos"/> en la siguiente llamada.
+    /// </summary>
+    public ResultadoEntregas EjecutarSiguienteEntrega(DateTime fechaSalida, string? ubicacionActual = null, int tiempoAcumuladoPrevio = 0)
+    {
+        lock (_candado)
+        {
+            string desde = ubicacionActual ?? UbicacionSede;
+            SiguienteEntrega siguiente = _planificador.CalcularSiguienteEntrega(desde, ObtenerPendientes(), tiempoAcumuladoPrevio);
+            string desdeCanonico = _grafo.ObtenerNombreCanonico(desde);
+            if (!siguiente.HayEntrega)
+            {
+                return ResultadoEntregas.SinEntregas(desdeCanonico, siguiente.ObtenerNoEntregables());
+            }
+
+            ParadaEntrega parada = siguiente.Parada!;
+            PlanificadorEntregas.RegistrarParada(parada, fechaSalida);
+            Venta[] ventas = PersistirEntregas(new[] { parada });
+            return new ResultadoEntregas(desdeCanonico, parada.Destino, new[] { parada }, ventas, siguiente.ObtenerNoEntregables());
+        }
+    }
+
+    /// <summary>Planifica y ejecuta el recorrido completo desde la sede.</summary>
+    public ResultadoEntregas EjecutarRecorridoCompleto(DateTime fechaSalida)
+    {
+        lock (_candado)
+        {
+            RecorridoEntregas recorrido = _planificador.PlanificarRecorrido(UbicacionSede, ObtenerPendientes());
+            if (recorrido.EstaVacio)
+            {
+                return ResultadoEntregas.SinEntregas(recorrido.UbicacionInicial, recorrido.ObtenerNoEntregables());
+            }
+
+            PlanificadorEntregas.RegistrarEntregas(recorrido, fechaSalida);
+            ParadaEntrega[] paradas = recorrido.ObtenerParadas();
+            Venta[] ventas = PersistirEntregas(paradas);
+            _logger.LogInformation("Recorrido completado: {Paradas} parada(s), {Pedidos} pedido(s), {Minutos} min.",
+                paradas.Length, ventas.Length, recorrido.TiempoTotalMinutos);
+            return new ResultadoEntregas(recorrido.UbicacionInicial, recorrido.UbicacionFinal, paradas, ventas,
+                recorrido.ObtenerNoEntregables());
+        }
+    }
+
+    /// <summary>
+    /// Genera la venta de cada pedido propio Entregado que no la tenga (p. ej. si la sede se cayó entre guardar el pedido
+    /// y su venta). Devuelve cuántas creó. Se llama al arrancar.
+    /// </summary>
+    public int RegistrarVentasFaltantes()
+    {
+        lock (_candado)
+        {
+            var conVenta = new ArbolAVL<string, bool>();
+            foreach (Venta venta in _repositorio.ObtenerVentas())
+            {
+                conVenta.InsertarOActualizar(venta.IdPedido, true);
+            }
+
+            int creadas = 0;
+            foreach (Pedido pedido in _repositorio.ObtenerPedidos())
+            {
+                if (pedido.SedeReceptora == CodigoSede && pedido.Estado == EstadoPedido.Entregado && !conVenta.ContieneClave(pedido.Id))
+                {
+                    _repositorio.RegistrarVenta(CrearVenta(pedido));
+                    creadas++;
+                    _logger.LogWarning("Se generó la venta faltante del pedido entregado {Pedido}.", pedido.Id);
+                }
+            }
+            return creadas;
+        }
+    }
+
+    // =====================================================================
+    // Auxiliares
+    // =====================================================================
+
+    private Venta[] PersistirEntregas(ParadaEntrega[] paradas)
+    {
+        var ventas = new ListaEnlazada<Venta>();
+        foreach (ParadaEntrega parada in paradas)
+        {
+            foreach (Pedido pedido in parada.ObtenerPedidos())
+            {
+                _repositorio.ActualizarPedido(pedido);
+                Venta venta = CrearVenta(pedido);
+                _repositorio.RegistrarVenta(venta);
+                ventas.AgregarAlFinal(venta);
+                _logger.LogInformation("Pedido {Pedido} entregado en {Destino} (tramo {Minutos} min); venta ₡{Monto:N0}.",
+                    pedido.Id, parada.Destino, parada.TiempoTramoMinutos, venta.MontoTotal);
+            }
+        }
+        return ventas.ToArray();
+    }
+
+    /// <summary>
+    /// Venta del pedido en la sede receptora. Las líneas partidas (mismo producto y precio desde varias sedes) se combinan
+    /// en una sola línea de venta. El nombre del producto se toma del catálogo global; si no aparece, se usa el código.
+    /// </summary>
+    private Venta CrearVenta(Pedido pedido)
+    {
+        var claves = new ListaEnlazada<string>();                 // Orden de aparición de cada (producto, precio).
+        var cantidades = new ArbolAVL<string, int>();
+        var datos = new ArbolAVL<string, LineaPedido>();
+        foreach (LineaPedido linea in pedido.ObtenerDetalle())
+        {
+            string clave = $"{linea.CodigoProducto}|{linea.PrecioUnitario}";
+            if (cantidades.IntentarBuscar(clave, out int acumulada))
+            {
+                cantidades.Actualizar(clave, acumulada + linea.Cantidad);
+            }
+            else
+            {
+                cantidades.Insertar(clave, linea.Cantidad);
+                datos.Insertar(clave, linea);
+                claves.AgregarAlFinal(clave);
+            }
+        }
+
+        ArbolAVL<string, string> nombres = NombresDeProductos();
+        string[] orden = claves.ToArray();
+        var lineasVenta = new LineaVenta[orden.Length];
+        for (int i = 0; i < orden.Length; i++)
+        {
+            LineaPedido linea = datos.Buscar(orden[i]);
+            string nombre = nombres.IntentarBuscar(linea.CodigoProducto, out string? encontrado) ? encontrado : linea.CodigoProducto;
+            lineasVenta[i] = new LineaVenta(linea.CodigoProducto, nombre, cantidades.Buscar(orden[i]), linea.PrecioUnitario);
+        }
+        return new Venta(pedido.Id, CodigoSede, pedido.FechaEntrega ?? DateTime.Now, lineasVenta);
+    }
+
+    private ArbolAVL<string, string> NombresDeProductos()
+    {
+        var nombres = new ArbolAVL<string, string>();
+        foreach (DisponibilidadProducto producto in _inventario.ObtenerCatalogoGlobal())
+        {
+            nombres.Insertar(producto.Producto.Codigo, producto.Producto.Nombre);
+        }
+        return nombres;
+    }
+}
