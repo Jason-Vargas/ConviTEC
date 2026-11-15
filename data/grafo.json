@@ -1,16 +1,26 @@
 {
-  "descripcion": "Sedes de la cadena y rutas terrestres entre ellas (grafo no dirigido, pesos en km). Agregar o quitar sedes aquí: el sistema NO debe tener sedes quemadas en el código.",
+  "descripcion": "Red de distribución: grafo NO dirigido, peso = tiempo de viaje en minutos. Las sedes se marcan por su vértice (ubicacionNodo). Agregar o quitar sedes y rutas aquí: el sistema no tiene sedes ni rutas quemadas en el código.",
   "sedes": [
-    { "codigo": "LIB", "nombre": "Liberia",  "provincia": "Guanacaste" },
-    { "codigo": "ALA", "nombre": "Alajuela", "provincia": "Alajuela" },
-    { "codigo": "SJO", "nombre": "San José", "provincia": "San José" },
-    { "codigo": "LIM", "nombre": "Limón",    "provincia": "Limón" }
+    { "codigo": "LIB", "nombre": "Liberia",  "ubicacionNodo": "Liberia" },
+    { "codigo": "ALA", "nombre": "Alajuela", "ubicacionNodo": "Alajuela" },
+    { "codigo": "SJO", "nombre": "San José", "ubicacionNodo": "San José" },
+    { "codigo": "LIM", "nombre": "Limón",    "ubicacionNodo": "Limón" }
   ],
   "rutas": [
-    { "origen": "LIB", "destino": "ALA", "distanciaKm": 196 },
-    { "origen": "LIB", "destino": "SJO", "distanciaKm": 218 },
-    { "origen": "ALA", "destino": "SJO", "distanciaKm": 20 },
-    { "origen": "SJO", "destino": "LIM", "distanciaKm": 160 },
-    { "origen": "ALA", "destino": "LIM", "distanciaKm": 185 }
+    { "id": "R01", "origen": "Liberia",    "destino": "Cañas",     "tiempo": 65 },
+    { "id": "R02", "origen": "Puntarenas", "destino": "Orotina",   "tiempo": 45 },
+    { "id": "R03", "origen": "Puntarenas", "destino": "Alajuela",  "tiempo": 80 },
+    { "id": "R04", "origen": "Orotina",    "destino": "Alajuela",  "tiempo": 55 },
+    { "id": "R05", "origen": "Alajuela",   "destino": "San José",  "tiempo": 35 },
+    { "id": "R06", "origen": "Alajuela",   "destino": "Heredia",   "tiempo": 20 },
+    { "id": "R07", "origen": "San José",   "destino": "Heredia",   "tiempo": 20 },
+    { "id": "R08", "origen": "San José",   "destino": "Cartago",   "tiempo": 45 },
+    { "id": "R09", "origen": "Cartago",    "destino": "Paraíso",   "tiempo": 15 },
+    { "id": "R10", "origen": "Paraíso",    "destino": "Turrialba", "tiempo": 45 },
+    { "id": "R11", "origen": "San José",   "destino": "Guápiles",  "tiempo": 70 },
+    { "id": "R12", "origen": "Guápiles",   "destino": "Siquirres", "tiempo": 55 },
+    { "id": "R13", "origen": "Siquirres",  "destino": "Limón",     "tiempo": 65 },
+    { "id": "R14", "origen": "Turrialba",  "destino": "Limón",     "tiempo": 75 },
+    { "id": "R15", "origen": "Guápiles",   "destino": "Turrialba", "tiempo": 80 }
   ]
 }

@@ -70,7 +70,7 @@ src/
 tests/
   ConviTEC.Tests            -> xUnit
 data/
-  grafo.json                -> sedes + rutas (km) — fuente de las sedes configurables
+  grafo.json                -> sedes (código + ubicacionNodo) y 15 rutas { id, origen, destino, tiempo (min) }
   seed/                     -> SEMILLA versionada (solo lectura)
     catalogo.json           -> 16 productos
     inventarios/inventario-<CODIGO>.json -> inventario inicial por sede
@@ -125,6 +125,23 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
   y el original se copia a `*.omitidos-FECHA`. Todo queda en `ObtenerAdvertenciasCarga()`; nunca se cae.
 - DTOs internos solo con arreglos `T[]`; los pedidos se reconstruyen repitiendo sus transiciones de dominio,
   así un archivo editado a mano no puede producir un estado imposible.
+
+## Red de distribución (`ConviTEC.Core.Red` y `ConviTEC.Core.Entregas`)
+
+- `GrafoDistribucion`: no dirigido, **matriz de adyacencia `int[,]`** (`SinArista = int.MaxValue`, diagonal 0),
+  nombre → índice con `ArbolAVL` (sin distinguir mayúsculas). `Ruta` (Domain.Red) exige tiempo > 0, extremos no vacíos
+  y distintos; se rechazan Id repetido y conexión repetida (en cualquier sentido). Las sedes se marcan por vértice.
+- `EsAlcanzable` = BFS con `Cola` (para aceptar o rechazar pedidos; Liberia–Cañas es una componente aislada).
+- `Dijkstra.Calcular` usa `MonticuloMinimo` (eliminación perezosa) → `ResultadoDijkstra` (distancias, predecesores,
+  `ObtenerCamino`). Inalcanzable = resultado explícito (`CaminoMasCorto.EsAlcanzable == false`, tiempo null), no una excepción.
+  Vértice inexistente → `ElementoNoEncontradoException`.
+- `PlanificadorEntregas` (voraz): agrupa por destino, Dijkstra desde la ubicación actual, va al más cercano y repite.
+  Empates: pedido más antiguo y luego nombre. Modo paso a paso `CalcularSiguienteEntrega`. No modifica pedidos;
+  `RegistrarEntregas` los marca entregados con **TiempoTraslado = tiempo del tramo** (no el acumulado) y
+  FechaEntrega = salida + acumulado.
+- `CargadorRedJson` (Persistence) lee `data/grafo.json`: un archivo inexistente o corrupto lanza
+  `ConfiguracionRedInvalidaException`; las rutas o sedes inválidas se omiten con advertencia.
+- Valores de referencia: San José→Limón = 180 (vía Cartago–Paraíso–Turrialba), Cartago→Limón = 135.
 
 ## Configuración por sede
 
