@@ -49,6 +49,26 @@ public interface IRepositorioSede
     /// <summary>Elimina un producto del inventario local. Devuelve false si no existía.</summary>
     bool EliminarItem(string codigoProducto);
 
+    // ---------------- Reservas (protocolo de dos fases) e idempotencia ----------------
+    // Se guardan en el mismo archivo que las existencias para que cada operación sea UNA escritura atómica.
+
+    bool IntentarObtenerReserva(string idPedido, [MaybeNullWhen(false)] out ReservaInventario reserva);
+
+    /// <summary>Reservas ordenadas por Id de pedido (incluye confirmadas, liberadas y lápidas).</summary>
+    ReservaInventario[] ObtenerReservas();
+
+    /// <summary>Indica si ya se aplicó un mensaje con ese Id (se recuerdan los más recientes).</summary>
+    bool FueMensajeProcesado(string idMensaje);
+
+    /// <summary>Marca un mensaje como procesado sin otros cambios (p. ej. una solicitud rechazada). Persiste.</summary>
+    void RegistrarMensajeProcesado(string idMensaje);
+
+    /// <summary>
+    /// Guarda en UNA sola escritura: los ítems modificados (reemplazo por código), la reserva (inserta o reemplaza
+    /// por Id de pedido) y, opcionalmente, el Id del mensaje procesado. Si la escritura falla, revierte todo en memoria.
+    /// </summary>
+    void GuardarOperacionReserva(ItemInventario[] itemsModificados, ReservaInventario reserva, string? idMensajeProcesado);
+
     // ---------------- Pedidos ----------------
 
     /// <summary>Genera y reserva el siguiente Id de pedido de esta sede (p. ej. "SJO-0007"). El consecutivo se persiste.</summary>

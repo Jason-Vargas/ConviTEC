@@ -1,10 +1,22 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Lógica de negocio: servicios, grafo de sedes, Dijkstra, estadísticas. Define las interfaces de persistencia y mensajería. -->
+  <!--
+    Lógica de negocio: red de distribución (grafo, Dijkstra), planificador de entregas, protocolo de reservas
+    entre sedes y estadísticas. Define las INTERFACES de persistencia (IRepositorioSede) y mensajería (IBusMensajes).
+  -->
+
+  <ItemGroup>
+    <!-- Solo abstracciones (ILogger); la implementación la aporta ASP.NET Core en ConviTEC.Web. -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\ConviTEC.DataStructures\ConviTEC.DataStructures.csproj" />
     <ProjectReference Include="..\ConviTEC.Domain\ConviTEC.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ConviTEC.Tests" />
   </ItemGroup>
 
 </Project>

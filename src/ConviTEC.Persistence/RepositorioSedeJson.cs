@@ -54,6 +54,17 @@ public sealed class RepositorioSedeJson : IRepositorioSede
     private readonly ListaEnlazada<string> _advertencias = new();
     private int _ultimoConsecutivoPedido;
 
+    // Reservas por Id de pedido y memoria de mensajes ya aplicados (idempotencia). Se guardan en inventario.json.
+    private readonly ArbolAVL<string, ReservaInventario> _reservas = new();
+    private readonly ArbolAVL<string, bool> _mensajesProcesados = new();   // búsqueda O(log n)
+    private readonly ListaEnlazada<string> _ordenMensajes = new();          // orden de llegada (para descartar los más viejos)
+
+    /// <summary>
+    /// Cantidad máxima de Ids de mensaje recordados. Un duplicado llega, en la práctica, segundos después del
+    /// original (reintento o reentrega de RabbitMQ); recordar los últimos miles basta y evita que el archivo crezca sin límite.
+    /// </summary>
+    public const int MaximoMensajesProcesados = 5000;
+
     /// <param name="codigoSede">Código de la sede (letras, dígitos, '-' o '_'). Se normaliza a mayúsculas.</param>
     /// <param name="directorioDatos">Carpeta raíz de datos; los archivos de la sede van en <c>{directorioDatos}/{SEDE}/</c>.</param>
     /// <param name="directorioSemilla">Carpeta de la semilla; por defecto <c>{directorioDatos}/seed</c>.</param>
@@ -200,6 +211,161 @@ public sealed class RepositorioSedeJson : IRepositorioSede
                 throw;
             }
             return true;
+        }
+    }
+
+    // =====================================================================
+    // Reservas e idempotencia
+    // =====================================================================
+
+    public bool IntentarObtenerReserva(string idPedido, [MaybeNullWhen(false)] out ReservaInventario reserva)
+    {
+        string id = NormalizarCodigo(idPedido, nameof(idPedido));
+        lock (_candado)
+        {
+            return _reservas.IntentarBuscar(id, out reserva);
+        }
+    }
+
+    public ReservaInventario[] ObtenerReservas()
+    {
+        lock (_candado)
+        {
+            return _reservas.ValoresInOrden();
+        }
+    }
+
+    public bool FueMensajeProcesado(string idMensaje)
+    {
+        if (string.IsNullOrWhiteSpace(idMensaje))
+        {
+            throw new ArgumentException("El Id del mensaje es obligatorio.", nameof(idMensaje));
+        }
+        lock (_candado)
+        {
+            return _mensajesProcesados.ContieneClave(idMensaje.Trim());
+        }
+    }
+
+    public void RegistrarMensajeProcesado(string idMensaje)
+    {
+        if (string.IsNullOrWhiteSpace(idMensaje))
+        {
+            throw new ArgumentException("El Id del mensaje es obligatorio.", nameof(idMensaje));
+        }
+        lock (_candado)
+        {
+            (bool agregado, string? expulsado) = RecordarMensaje(idMensaje.Trim());
+            if (!agregado)
+            {
+                return;
+            }
+            try
+            {
+                EscribirInventario();
+            }
+            catch (ErrorPersistenciaException)
+            {
+                OlvidarUltimoMensaje(expulsado);
+                throw;
+            }
+        }
+    }
+
+    public void GuardarOperacionReserva(ItemInventario[] itemsModificados, ReservaInventario reserva, string? idMensajeProcesado)
+    {
+        ArgumentNullException.ThrowIfNull(itemsModificados);
+        ArgumentNullException.ThrowIfNull(reserva);
+        for (int i = 0; i < itemsModificados.Length; i++)
+        {
+            if (itemsModificados[i] is null)
+            {
+                throw new ArgumentException($"El ítem en la posición {i} es nulo.", nameof(itemsModificados));
+            }
+        }
+
+        lock (_candado)
+        {
+            // 1. Aplicar en memoria recordando lo anterior.
+            var itemsAnteriores = new ItemInventario?[itemsModificados.Length];
+            for (int i = 0; i < itemsModificados.Length; i++)
+            {
+                _inventario.IntentarBuscar(itemsModificados[i].CodigoProducto, out itemsAnteriores[i]);
+                _inventario.InsertarOActualizar(itemsModificados[i].CodigoProducto, itemsModificados[i]);
+            }
+
+            bool habiaReserva = _reservas.IntentarBuscar(reserva.IdPedido, out ReservaInventario? reservaAnterior);
+            _reservas.InsertarOActualizar(reserva.IdPedido, reserva);
+
+            bool mensajeAgregado = false;
+            string? mensajeExpulsado = null;
+            if (!string.IsNullOrWhiteSpace(idMensajeProcesado))
+            {
+                (mensajeAgregado, mensajeExpulsado) = RecordarMensaje(idMensajeProcesado.Trim());
+            }
+
+            // 2. Una sola escritura; si falla, se revierte todo.
+            try
+            {
+                EscribirInventario();
+            }
+            catch (ErrorPersistenciaException)
+            {
+                if (mensajeAgregado)
+                {
+                    OlvidarUltimoMensaje(mensajeExpulsado);
+                }
+                if (habiaReserva)
+                {
+                    _reservas.Actualizar(reserva.IdPedido, reservaAnterior!);
+                }
+                else
+                {
+                    _reservas.Eliminar(reserva.IdPedido);
+                }
+                for (int i = itemsModificados.Length - 1; i >= 0; i--)
+                {
+                    if (itemsAnteriores[i] is null)
+                    {
+                        _inventario.Eliminar(itemsModificados[i].CodigoProducto);
+                    }
+                    else
+                    {
+                        _inventario.Actualizar(itemsModificados[i].CodigoProducto, itemsAnteriores[i]!);
+                    }
+                }
+                throw;
+            }
+        }
+    }
+
+    /// <summary>Agrega un Id a la memoria de procesados; si se supera el máximo, descarta el más viejo.</summary>
+    private (bool Agregado, string? Expulsado) RecordarMensaje(string idMensaje)
+    {
+        if (!_mensajesProcesados.IntentarInsertar(idMensaje, true))
+        {
+            return (false, null);
+        }
+        _ordenMensajes.AgregarAlFinal(idMensaje);
+
+        string? expulsado = null;
+        if (_ordenMensajes.Conteo > MaximoMensajesProcesados)
+        {
+            expulsado = _ordenMensajes.EliminarEn(0);
+            _mensajesProcesados.Eliminar(expulsado);
+        }
+        return (true, expulsado);
+    }
+
+    /// <summary>Deshace el último <see cref="RecordarMensaje"/> (solo se usa al revertir una escritura fallida).</summary>
+    private void OlvidarUltimoMensaje(string? expulsado)
+    {
+        string ultimo = _ordenMensajes.EliminarEn(_ordenMensajes.Conteo - 1);
+        _mensajesProcesados.Eliminar(ultimo);
+        if (expulsado is not null)
+        {
+            _ordenMensajes.AgregarAlInicio(expulsado);
+            _mensajesProcesados.Insertar(expulsado, true);
         }
     }
 
@@ -431,6 +597,34 @@ public sealed class RepositorioSedeJson : IRepositorioSede
                 Advertir($"{nombre}: el ítem #{posicion} es inválido y se omitió ({ex.Message}).");
             }
         }
+
+        posicion = 0;
+        foreach (ReservaDto? dto in archivo.Reservas ?? Array.Empty<ReservaDto?>())
+        {
+            posicion++;
+            try
+            {
+                ReservaInventario reserva = MapeadorDtos.AReserva(dto ?? throw new ArgumentException("Registro nulo."));
+                if (!_reservas.IntentarInsertar(reserva.IdPedido, reserva))
+                {
+                    throw new ArgumentException($"Hay dos reservas del pedido '{reserva.IdPedido}'.");
+                }
+            }
+            catch (ArgumentException ex)
+            {
+                omitidos++;
+                Advertir($"{nombre}: la reserva #{posicion} es inválida y se omitió ({ex.Message}).");
+            }
+        }
+
+        foreach (string? idMensaje in archivo.MensajesProcesados ?? Array.Empty<string?>())
+        {
+            if (!string.IsNullOrWhiteSpace(idMensaje))
+            {
+                RecordarMensaje(idMensaje.Trim());
+            }
+        }
+
         ConservarOriginalSiHuboOmitidos(nombre, omitidos);
     }
 
@@ -605,8 +799,21 @@ public sealed class RepositorioSedeJson : IRepositorioSede
         {
             dtos[i] = MapeadorDtos.ADto(items[i]);
         }
-        ArchivoJson.EscribirAtomico(RutaArchivo(NombreArchivoInventario),
-            new ArchivoInventarioDto { Sede = CodigoSede, Items = dtos });
+
+        ReservaInventario[] reservas = _reservas.ValoresInOrden();
+        var reservasDto = new ReservaDto[reservas.Length];
+        for (int i = 0; i < reservas.Length; i++)
+        {
+            reservasDto[i] = MapeadorDtos.ADto(reservas[i]);
+        }
+
+        ArchivoJson.EscribirAtomico(RutaArchivo(NombreArchivoInventario), new ArchivoInventarioDto
+        {
+            Sede = CodigoSede,
+            Items = dtos,
+            Reservas = reservasDto,
+            MensajesProcesados = _ordenMensajes.ToArray(),
+        });
     }
 
     private void EscribirPedidos()
