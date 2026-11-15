@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using ConviTEC.Core.Entregas;
+using ConviTEC.Core.Estadisticas;
 using ConviTEC.Core.Inventario;
 using ConviTEC.Core.Mensajeria;
 using ConviTEC.Core.Pedidos;
@@ -37,6 +38,7 @@ internal sealed class SedePrueba
         Pedidos = CrearServicioPedidos(Coordinador);
         Entregas = new ServicioEntregas(repositorio, grafo, new PlanificadorEntregas(grafo), Inventario,
             NullLogger<ServicioEntregas>.Instance);
+        Estadisticas = new ServicioEstadisticas(repositorio);
     }
 
     public string Codigo { get; }
@@ -50,6 +52,7 @@ internal sealed class SedePrueba
     public ServicioInventario Inventario { get; }
     public ServicioPedidos Pedidos { get; }
     public ServicioEntregas Entregas { get; }
+    public ServicioEstadisticas Estadisticas { get; }
 
     /// <summary>Servicio de pedidos con otro coordinador (p. ej. con plazo corto para probar sedes que no responden).</summary>
     public ServicioPedidos CrearServicioPedidos(CoordinadorReservas coordinador) =>
