@@ -4,16 +4,259 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ConviTEC</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%230b6e4f%27/%3E%3Ctext x=%2716%27 y=%2723%27 font-family=%27Arial%27 font-weight=%27bold%27 font-size=%2720%27 fill=%27white%27 text-anchor=%27middle%27%3EC%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/estilos.css">
 </head>
 <body>
-  <header>
-    <h1>ConviTEC</h1>
-    <p>Sede: <strong id="nombre-sede">cargando…</strong></p>
+  <header class="encabezado">
+    <div class="marca">
+      <span class="logo" aria-hidden="true">C</span>
+      <div>
+        <h1>ConviTEC</h1>
+        <p class="sede-actual">Sede <strong id="nombre-sede">cargando…</strong> <span id="detalle-sede" class="tenue"></span></p>
+      </div>
+    </div>
+    <div class="estado-conexion">
+      <span id="estado-rabbit" class="pastilla">RabbitMQ…</span>
+      <span id="estado-sedes" class="tenue"></span>
+    </div>
   </header>
+
+  <div id="advertencias-carga" class="aviso advertencia" hidden></div>
+
+  <nav class="pestanas" role="tablist" aria-label="Secciones">
+    <button role="tab" data-pestana="inventario">Inventario local</button>
+    <button role="tab" data-pestana="catalogo">Catálogo global</button>
+    <button role="tab" data-pestana="nuevo-pedido">Nuevo pedido</button>
+    <button role="tab" data-pestana="pedidos">Pedidos</button>
+    <button role="tab" data-pestana="entregas">Entregas</button>
+    <button role="tab" data-pestana="estadisticas">Ventas y estadísticas</button>
+  </nav>
+
   <main>
-    <p>Estructura inicial. Las vistas se implementarán en las siguientes etapas.</p>
+    <!-- ============================== Inventario local ============================== -->
+    <section id="inventario" class="panel" role="tabpanel" hidden>
+      <div class="titulo-seccion">
+        <h2>Inventario local</h2>
+        <button class="secundario" data-accion="recargar-inventario">Actualizar</button>
+      </div>
+      <div class="dos-columnas">
+        <div>
+          <div class="tabla-contenedor">
+            <table>
+              <thead>
+                <tr><th>Código</th><th>Producto</th><th>Categoría</th><th class="num">Precio</th>
+                  <th class="num">Cantidad</th><th class="num">Reservada</th><th class="num">Disponible</th></tr>
+              </thead>
+              <tbody id="tabla-inventario"></tbody>
+            </table>
+          </div>
+        </div>
+        <form id="form-agregar" class="tarjeta formulario" autocomplete="off">
+          <h3>Agregar unidades</h3>
+          <label>Código del producto
+            <input name="codigoProducto" list="lista-productos" required placeholder="P001">
+          </label>
+          <datalist id="lista-productos"></datalist>
+          <p id="pista-producto" class="tenue pequeno"></p>
+          <label>Unidades
+            <input name="unidades" type="number" min="1" step="1" value="1" required>
+          </label>
+          <fieldset id="campos-producto-nuevo" hidden>
+            <legend>Producto nuevo (no existe en ninguna sede)</legend>
+            <label>Nombre <input name="nombre"></label>
+            <label>Categoría <input name="categoria"></label>
+            <label>Precio (₡) <input name="precio" type="number" min="0" step="0.01"></label>
+            <label>Descripción <input name="descripcion"></label>
+          </fieldset>
+          <button type="submit">Agregar</button>
+          <div id="mensaje-agregar" class="mensaje" hidden></div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ============================== Catálogo global ============================== -->
+    <section id="catalogo" class="panel" role="tabpanel" hidden>
+      <div class="titulo-seccion">
+        <h2>Catálogo global</h2>
+        <div class="controles">
+          <label class="en-linea"><input type="checkbox" id="auto-catalogo" checked> Refrescar cada 5 s</label>
+          <span id="hora-catalogo" class="tenue pequeno"></span>
+          <button class="secundario" data-accion="recargar-catalogo">Actualizar</button>
+        </div>
+      </div>
+      <p class="tenue">Disponibilidad de cada producto en todas las sedes. La columna de esta sede es exacta; las demás son
+        copias que llegan por RabbitMQ. Las celdas que cambian se resaltan un momento.</p>
+      <div id="estado-sedes-catalogo" class="chips"></div>
+      <div class="tabla-contenedor">
+        <table>
+          <thead id="cabecera-catalogo"></thead>
+          <tbody id="tabla-catalogo"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============================== Nuevo pedido ============================== -->
+    <section id="nuevo-pedido" class="panel" role="tabpanel" hidden>
+      <h2>Nuevo pedido</h2>
+      <form id="form-pedido" class="tarjeta formulario ancho" autocomplete="off">
+        <label>Destino de entrega
+          <select name="destino" id="select-destino" required></select>
+        </label>
+        <div class="lineas-encabezado">
+          <span>Producto</span><span>Cantidad</span><span class="num">Subtotal estimado</span><span></span>
+        </div>
+        <div id="lineas-pedido"></div>
+        <div class="fila-acciones">
+          <button type="button" class="secundario" data-accion="agregar-linea">+ Agregar producto</button>
+          <span class="total">Total estimado: <strong id="total-pedido">₡0</strong></span>
+        </div>
+        <button type="submit" id="boton-pedido">Registrar pedido</button>
+      </form>
+      <div id="resultado-pedido" class="resultado" hidden></div>
+    </section>
+
+    <!-- ============================== Pedidos ============================== -->
+    <section id="pedidos" class="panel" role="tabpanel" hidden>
+      <div class="titulo-seccion">
+        <h2>Pedidos</h2>
+        <div class="controles">
+          <div class="segmentado" role="group" aria-label="Vista de pedidos">
+            <button type="button" data-vista-pedidos="pendientes" class="activo">Pendientes</button>
+            <button type="button" data-vista-pedidos="historial">Historial</button>
+          </div>
+          <label class="en-linea filtro-historial" hidden>Estado
+            <select id="filtro-estado">
+              <option value="">Todos</option>
+              <option value="Reservando">Reservando</option>
+              <option value="PendienteEntrega">Pendiente de entrega</option>
+              <option value="Entregado">Entregado</option>
+              <option value="Cancelado">Cancelado</option>
+            </select>
+          </label>
+          <label class="en-linea filtro-historial" hidden>Orden
+            <select id="orden-pedidos">
+              <option value="desc">Más recientes primero</option>
+              <option value="asc">Más antiguos primero</option>
+            </select>
+          </label>
+          <button class="secundario" data-accion="recargar-pedidos">Actualizar</button>
+        </div>
+      </div>
+      <p id="resumen-pedidos" class="tenue"></p>
+      <div class="tabla-contenedor">
+        <table>
+          <thead>
+            <tr><th>Pedido</th><th>Creado</th><th>Destino</th><th>Estado</th><th class="num">Monto</th>
+              <th>Sedes</th><th>Detalle</th><th>Información</th></tr>
+          </thead>
+          <tbody id="tabla-pedidos"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============================== Entregas ============================== -->
+    <section id="entregas" class="panel" role="tabpanel" hidden>
+      <h2>Entregas</h2>
+      <div class="entregas-layout">
+        <div class="tarjeta lienzo">
+          <svg id="svg-grafo" viewBox="0 0 900 600" role="img" aria-label="Red de distribución"></svg>
+          <div class="leyenda">
+            <span><i class="ley sede-local"></i>Esta sede</span>
+            <span><i class="ley sede"></i>Otra sede</span>
+            <span><i class="ley nodo"></i>Ciudad</span>
+            <span><i class="ley inalcanzable"></i>Inalcanzable</span>
+            <span><i class="ley linea-prevista"></i>Siguiente tramo</span>
+            <span><i class="ley linea-recorrida"></i>Recorrido</span>
+          </div>
+        </div>
+        <div class="columna-entregas">
+          <div class="tarjeta">
+            <div class="indicadores">
+              <div><span class="tenue pequeno">Ubicación actual</span><strong id="ubicacion-actual">—</strong></div>
+              <div><span class="tenue pequeno">Tiempo acumulado</span><strong id="tiempo-acumulado">0 min</strong></div>
+              <div><span class="tenue pequeno">Pendientes</span><strong id="cantidad-pendientes">0</strong></div>
+            </div>
+            <p id="siguiente-entrega" class="siguiente"></p>
+            <div class="botones">
+              <button data-accion="siguiente-entrega">Siguiente entrega</button>
+              <button data-accion="recorrido-completo">Recorrido completo</button>
+              <button class="secundario" data-accion="ver-plan">Ver plan</button>
+              <button class="secundario" data-accion="reiniciar-recorrido">Volver a la sede</button>
+            </div>
+            <div id="mensaje-entregas" class="mensaje" hidden></div>
+          </div>
+          <div class="tarjeta">
+            <h3>Bitácora del recorrido</h3>
+            <ol id="bitacora" class="bitacora"></ol>
+            <p id="total-recorrido" class="total"></p>
+          </div>
+          <div class="tarjeta">
+            <h3>Pedidos pendientes</h3>
+            <ul id="lista-pendientes" class="lista-compacta"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== Ventas y estadísticas ============================== -->
+    <section id="estadisticas" class="panel" role="tabpanel" hidden>
+      <div class="titulo-seccion">
+        <h2>Ventas y estadísticas</h2>
+        <button class="secundario" data-accion="recargar-estadisticas">Actualizar</button>
+      </div>
+      <div class="indicadores tarjetas-indicadores">
+        <div class="tarjeta"><span class="tenue pequeno">Ingresos totales</span><strong id="ingresos-totales">₡0</strong></div>
+        <div class="tarjeta"><span class="tenue pequeno">Ventas registradas</span><strong id="cantidad-ventas">0</strong></div>
+        <div class="tarjeta estrella"><span class="tenue pequeno">Producto estrella</span><strong id="producto-estrella">—</strong>
+          <span id="detalle-estrella" class="tenue pequeno"></span></div>
+      </div>
+
+      <div class="dos-columnas iguales">
+        <div class="tarjeta">
+          <div class="titulo-seccion">
+            <h3>Peores pedidos (₡ por minuto de traslado)</h3>
+            <label class="en-linea">N <input id="n-peores" type="number" min="1" max="1000" value="5" class="corto"></label>
+          </div>
+          <div class="tabla-contenedor">
+            <table>
+              <thead><tr><th>#</th><th>Pedido</th><th>Destino</th><th class="num">Monto</th><th class="num">Traslado</th><th class="num">₡/min</th></tr></thead>
+              <tbody id="tabla-peores"></tbody>
+            </table>
+          </div>
+          <p id="nota-peores" class="tenue pequeno"></p>
+        </div>
+        <div class="tarjeta">
+          <h3>Ingresos por producto</h3>
+          <div class="tabla-contenedor">
+            <table>
+              <thead><tr><th>Producto</th><th class="num">Unidades</th><th class="num">Ingresos</th></tr></thead>
+              <tbody id="tabla-ingresos"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="tarjeta">
+        <div class="titulo-seccion">
+          <h3>Historial de ventas</h3>
+          <label class="en-linea">Orden
+            <select id="orden-ventas">
+              <option value="desc">Más recientes primero</option>
+              <option value="asc">Más antiguas primero</option>
+            </select>
+          </label>
+        </div>
+        <div class="tabla-contenedor">
+          <table>
+            <thead><tr><th>Pedido</th><th>Fecha</th><th>Productos</th><th class="num">Artículos</th><th class="num">Monto</th></tr></thead>
+            <tbody id="tabla-ventas"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
   </main>
-  <script src="js/app.js"></script>
+
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>
