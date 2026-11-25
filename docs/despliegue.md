@@ -135,7 +135,7 @@ dotnet run --project src/ConviTEC.Web -- --sede LIM --puerto 5104
 |---|---|---|
 | `convitec.directo` | exchange *direct* | Mensajes dirigidos; routing key = código de sede. |
 | `sede.{CODIGO}` | cola durable | Solicitudes, respuestas y confirmaciones o liberaciones de reservas para esa sede. |
-| `convitec.broadcast` | exchange *fanout* | Actualizaciones de inventario y solicitudes de sincronización. |
+| `convitec.broadcast` | exchange *fanout* | Actualizaciones de inventario y de estadísticas (ventas y pedidos entregados) y solicitudes de sincronización. |
 | `sede.{CODIGO}.difusion` | cola durable | Copia de cada difusión para esa sede. |
 
 Las colas son durables y los mensajes persistentes: si una sede está apagada, sus mensajes la esperan y los

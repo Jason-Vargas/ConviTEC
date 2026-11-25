@@ -70,6 +70,7 @@ const estado = {
   valoresCatalogo: {}, // "PRODUCTO|SEDE" -> disponible (para resaltar cambios)
   pestana: null,
   vistaPedidos: "pendientes",
+  alcanceEstadisticas: "local",   // "local" (esta sede) o "global" (toda la cadena)
 };
 const vistaGrafo = new VistaGrafo($("#svg-grafo"));
 
@@ -555,17 +556,36 @@ async function reiniciarRecorrido() {
 
 // ----------------------------------------------------------------------------- ventas y estadísticas
 async function cargarEstadisticas() {
+  const global = estado.alcanceEstadisticas === "global";
+  $$("[data-alcance-estadisticas]").forEach(b => b.classList.toggle("activo", b.dataset.alcanceEstadisticas === estado.alcanceEstadisticas));
+  $$(".solo-global").forEach(e => { e.hidden = !global; });
+  $("#aviso-historial").hidden = !global;
+  $("#titulo-peores").textContent = global ? "Peores pedidos de la cadena (₡ por minuto de traslado)" : "Peores pedidos (₡ por minuto de traslado)";
+  $("#titulo-ingresos").textContent = global ? "Ingresos por producto de la cadena" : "Ingresos por producto";
+  $("#rotulo-ingresos").textContent = global ? "Ingresos totales de la cadena" : "Ingresos totales";
+  $("#rotulo-ventas").textContent = global ? "Sedes con datos" : "Ventas registradas";
+  $("#rotulo-estrella").textContent = global ? "Producto estrella de la cadena" : "Producto estrella";
+
   const n = $("#n-peores").value || "5";
+  const base = global ? "/api/estadisticas/global" : "/api/estadisticas";
+  const columnasPeores = global ? 7 : 6;
   try {
     const [ventas, estrella, peores, ingresos] = await Promise.all([
-      obtener(`/api/ventas?orden=${encodeURIComponent($("#orden-ventas").value)}`),
-      obtener("/api/estadisticas/producto-estrella"),
-      obtener(`/api/estadisticas/peores-pedidos?n=${encodeURIComponent(n)}`),
-      obtener("/api/estadisticas/ingresos-por-producto"),
+      obtener(`/api/ventas?orden=${encodeURIComponent($("#orden-ventas").value)}`),   // El historial es siempre local.
+      obtener(`${base}/producto-estrella`),
+      obtener(`${base}/peores-pedidos?n=${encodeURIComponent(n)}`),
+      obtener(`${base}/ingresos-por-producto`),
     ]);
+    const listaIngresos = global ? ingresos.productos : ingresos;
 
-    $("#ingresos-totales").textContent = colones(ventas.ingresosTotales);
-    $("#cantidad-ventas").textContent = entero(ventas.cantidadVentas);
+    $("#ingresos-totales").textContent = colones(global ? ingresos.ingresosTotales : ventas.ingresosTotales);
+    if (global) {
+      const conDatos = ingresos.cobertura.filter(s => s.tieneDatos).length;
+      $("#cantidad-ventas").textContent = `${entero(conDatos)} de ${entero(ingresos.cobertura.length)}`;
+    } else {
+      $("#cantidad-ventas").textContent = entero(ventas.cantidadVentas);
+    }
+    mostrarCobertura(global ? ingresos : null);
 
     if (!estrella.hayVentas) {
       $("#producto-estrella").textContent = "Sin ventas";
@@ -578,18 +598,20 @@ async function cargarEstadisticas() {
     }
 
     $("#tabla-peores").innerHTML = peores.peores.length
-      ? peores.peores.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.idPedido)}</td><td>${esc(r.destino)}</td>
+      ? peores.peores.map((r, i) => `<tr><td>${i + 1}</td>${global ? `<td><strong>${esc(r.sede)}</strong></td>` : ""}
+          <td>${esc(r.idPedido)}</td><td>${esc(r.destino)}</td>
           <td class="num">${colones(r.monto)}</td><td class="num">${minutos(r.tiempoTrasladoMinutos)}</td>
           <td class="num"><strong>${colones(r.colonesPorMinuto)}</strong></td></tr>`).join("")
-      : filaVacia(6, "No hay pedidos entregados con traslado.");
+      : filaVacia(columnasPeores, global ? "No hay pedidos entregados con traslado en las sedes con datos." : "No hay pedidos entregados con traslado.");
     const sinTraslado = peores.sinTraslado.length
-      ? ` Sin traslado: ${peores.sinTraslado.map(r => `${r.idPedido} (${r.destino}, ${colones(r.monto)})`).join(", ")}.` : "";
+      ? ` Sin traslado: ${peores.sinTraslado.map(r => `${global ? `${r.sede} ` : ""}${r.idPedido} (${r.destino}, ${colones(r.monto)})`).join(", ")}.` : "";
     $("#nota-peores").textContent = `${peores.nota}${sinTraslado} Evaluados: ${peores.totalEvaluados}.`;
 
-    $("#tabla-ingresos").innerHTML = ingresos.length
-      ? ingresos.map(p => `<tr><td>${esc(p.codigo)} · ${esc(p.nombre)}</td><td class="num">${entero(p.unidadesVendidas)}</td>
-          <td class="num">${colones(p.ingresos)}</td></tr>`).join("")
-      : filaVacia(3, "Todavía no hay ventas.");
+    $("#tabla-ingresos").innerHTML = listaIngresos.length
+      ? listaIngresos.map(p => `<tr><td>${esc(p.codigo)} · ${esc(p.nombre)}</td><td class="num">${entero(p.unidadesVendidas)}</td>
+          <td class="num">${colones(p.ingresos)}</td>${global ? `<td class="pequeno">${p.porSede.map(a =>
+            `<span class="chip"><strong>${esc(a.codigoSede)}</strong> ${colones(a.ingresos)}</span>`).join(" ")}</td>` : ""}</tr>`).join("")
+      : filaVacia(global ? 4 : 3, "Todavía no hay ventas.");
 
     $("#tabla-ventas").innerHTML = ventas.ventas.length
       ? ventas.ventas.map(v => `<tr><td><strong>${esc(v.idPedido)}</strong></td><td>${esc(fechaHora(v.fecha))}</td>
@@ -597,9 +619,28 @@ async function cargarEstadisticas() {
           <td class="num">${entero(v.cantidadArticulos)}</td><td class="num"><strong>${colones(v.monto)}</strong></td></tr>`).join("")
       : filaVacia(5, "Todavía no hay ventas. Se generan al entregar los pedidos.");
   } catch (error) {
-    $("#tabla-peores").innerHTML = filaVacia(6, mensajeDeError(error));
+    mostrarCobertura(null);
+    $("#tabla-peores").innerHTML = filaVacia(columnasPeores, mensajeDeError(error));
     $("#nota-peores").textContent = (error.detalles ?? []).join(" ");
   }
+}
+
+/**
+ * Nota de cobertura del modo Global: qué sedes no han enviado datos ("Sin datos de: LIB") y cuándo llegó lo de las demás.
+ * Con datos de todas las sedes se muestra solo como información; si falta alguna, como advertencia.
+ */
+function mostrarCobertura(respuesta) {
+  const nota = $("#nota-cobertura");
+  nota.hidden = !respuesta;
+  if (!respuesta) return;
+  const actualizadas = respuesta.cobertura
+    .filter(s => s.tieneDatos && !s.esLocal && s.fechaActualizacion)
+    .map(s => `${s.codigo} ${fechaHora(s.fechaActualizacion)}`);
+  const detalle = actualizadas.length ? ` Última actualización: ${actualizadas.join(" · ")}.` : "";
+  nota.classList.toggle("advertencia", Boolean(respuesta.notaCobertura));
+  nota.textContent = respuesta.notaCobertura
+    ? `${respuesta.notaCobertura}.${detalle} Las cifras de la cadena no incluyen a esas sedes.`
+    : `Hay datos de todas las sedes.${detalle}`;
 }
 
 // ----------------------------------------------------------------------------- eventos
@@ -630,6 +671,10 @@ function conectarEventos() {
   }));
   $("#filtro-estado").addEventListener("change", cargarPedidos);
   $("#orden-pedidos").addEventListener("change", cargarPedidos);
+  $$("[data-alcance-estadisticas]").forEach(boton => boton.addEventListener("click", () => {
+    estado.alcanceEstadisticas = boton.dataset.alcanceEstadisticas;
+    cargarEstadisticas();
+  }));
   $("#orden-ventas").addEventListener("change", cargarEstadisticas);
   $("#n-peores").addEventListener("change", cargarEstadisticas);
 }

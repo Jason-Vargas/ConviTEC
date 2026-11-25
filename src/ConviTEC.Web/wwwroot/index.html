@@ -203,34 +203,41 @@
     <section id="estadisticas" class="panel" role="tabpanel" hidden>
       <div class="titulo-seccion">
         <h2>Ventas y estadísticas</h2>
-        <button class="secundario" data-accion="recargar-estadisticas">Actualizar</button>
+        <div class="controles">
+          <div class="segmentado" role="group" aria-label="Alcance de las estadísticas">
+            <button type="button" data-alcance-estadisticas="local" class="activo">Esta sede</button>
+            <button type="button" data-alcance-estadisticas="global">Global</button>
+          </div>
+          <button class="secundario" data-accion="recargar-estadisticas">Actualizar</button>
+        </div>
       </div>
+      <p id="nota-cobertura" class="aviso" hidden></p>
       <div class="indicadores tarjetas-indicadores">
-        <div class="tarjeta"><span class="tenue pequeno">Ingresos totales</span><strong id="ingresos-totales">₡0</strong></div>
-        <div class="tarjeta"><span class="tenue pequeno">Ventas registradas</span><strong id="cantidad-ventas">0</strong></div>
-        <div class="tarjeta estrella"><span class="tenue pequeno">Producto estrella</span><strong id="producto-estrella">—</strong>
+        <div class="tarjeta"><span id="rotulo-ingresos" class="tenue pequeno">Ingresos totales</span><strong id="ingresos-totales">₡0</strong></div>
+        <div class="tarjeta"><span id="rotulo-ventas" class="tenue pequeno">Ventas registradas</span><strong id="cantidad-ventas">0</strong></div>
+        <div class="tarjeta estrella"><span id="rotulo-estrella" class="tenue pequeno">Producto estrella</span><strong id="producto-estrella">—</strong>
           <span id="detalle-estrella" class="tenue pequeno"></span></div>
       </div>
 
       <div class="dos-columnas iguales">
         <div class="tarjeta">
           <div class="titulo-seccion">
-            <h3>Peores pedidos (₡ por minuto de traslado)</h3>
+            <h3 id="titulo-peores">Peores pedidos (₡ por minuto de traslado)</h3>
             <label class="en-linea">N <input id="n-peores" type="number" min="1" max="1000" value="5" class="corto"></label>
           </div>
           <div class="tabla-contenedor">
             <table>
-              <thead><tr><th>#</th><th>Pedido</th><th>Destino</th><th class="num">Monto</th><th class="num">Traslado</th><th class="num">₡/min</th></tr></thead>
+              <thead><tr><th>#</th><th class="solo-global" hidden>Sede</th><th>Pedido</th><th>Destino</th><th class="num">Monto</th><th class="num">Traslado</th><th class="num">₡/min</th></tr></thead>
               <tbody id="tabla-peores"></tbody>
             </table>
           </div>
           <p id="nota-peores" class="tenue pequeno"></p>
         </div>
         <div class="tarjeta">
-          <h3>Ingresos por producto</h3>
+          <h3 id="titulo-ingresos">Ingresos por producto</h3>
           <div class="tabla-contenedor">
             <table>
-              <thead><tr><th>Producto</th><th class="num">Unidades</th><th class="num">Ingresos</th></tr></thead>
+              <thead><tr><th>Producto</th><th class="num">Unidades</th><th class="num">Ingresos</th><th class="solo-global" hidden>Aporte por sede</th></tr></thead>
               <tbody id="tabla-ingresos"></tbody>
             </table>
           </div>
@@ -239,7 +246,7 @@
 
       <div class="tarjeta">
         <div class="titulo-seccion">
-          <h3>Historial de ventas</h3>
+          <h3>Historial de ventas <span id="aviso-historial" class="tenue pequeno" hidden>(solo esta sede)</span></h3>
           <label class="en-linea">Orden
             <select id="orden-ventas">
               <option value="desc">Más recientes primero</option>

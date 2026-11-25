@@ -88,6 +88,18 @@ builder.Services.AddSingleton<IRepositorioSede>(proveedor =>
     return repositorio;
 });
 
+// Copias de las estadísticas de las demás sedes (data/{CODIGO}/estadisticas_global.json); llegan SOLO por mensajes.
+builder.Services.AddSingleton<IRepositorioEstadisticasGlobales>(proveedor =>
+{
+    ILogger logger = proveedor.GetRequiredService<ILoggerFactory>().CreateLogger("ConviTEC.Persistencia");
+    var repositorio = new RepositorioEstadisticasGlobalesJson(opciones.CodigoSede, opciones.DirectorioDatos);
+    foreach (string advertencia in repositorio.ObtenerAdvertenciasCarga())
+    {
+        logger.LogWarning("Carga de estadísticas globales: {Advertencia}", advertencia);
+    }
+    return repositorio;
+});
+
 // Mensajería entre sedes (RabbitMQ) y protocolo de reservas en dos fases.
 builder.Services.AddSingleton(proveedor => new BusRabbitMq(opciones.CodigoSede, opciones.RabbitMQ,
     proveedor.GetRequiredService<ILogger<BusRabbitMq>>()));
@@ -100,6 +112,7 @@ builder.Services.AddSingleton(proveedor => new CoordinadorReservas(
     proveedor.GetRequiredService<GestorRespuestasPendientes>(),
     TimeSpan.FromSeconds(opciones.PlazoRespuestaSegundos),
     proveedor.GetRequiredService<ILogger<CoordinadorReservas>>()));
+builder.Services.AddSingleton<SincronizadorEstadisticas>();
 builder.Services.AddSingleton<ProcesadorMensajesSede>();
 builder.Services.AddSingleton<PlanificadorEntregas>();
 
@@ -113,6 +126,7 @@ builder.Services.AddSingleton(proveedor => new ServicioPedidos(
     proveedor.GetRequiredService<ILogger<ServicioPedidos>>()));
 builder.Services.AddSingleton<ServicioEntregas>();
 builder.Services.AddSingleton<ServicioEstadisticas>();
+builder.Services.AddSingleton<ServicioEstadisticasGlobales>();
 
 builder.Services.AddHostedService<ServicioMensajeriaSede>();
 
@@ -121,6 +135,7 @@ WebApplication app = builder.Build();
 // Se construyen ya la red y el repositorio: un error de configuración detiene el arranque con un mensaje claro.
 app.Services.GetRequiredService<GrafoDistribucion>();
 app.Services.GetRequiredService<IRepositorioSede>();
+app.Services.GetRequiredService<IRepositorioEstadisticasGlobales>();
 
 // Errores de la API → JSON con código HTTP y mensaje claro.
 app.UseMiddleware<ManejadorErroresApi>();
