@@ -889,7 +889,7 @@ public sealed class RepositorioSedeJson : IRepositorioSede
     /// El código se usa como nombre de carpeta: solo se aceptan letras, dígitos, '-' y '_'
     /// (evita rutas como "../otra"). Tampoco puede coincidir con la carpeta de semilla.
     /// </summary>
-    private static string ValidarCodigoSede(string codigoSede)
+    internal static string ValidarCodigoSede(string codigoSede)
     {
         string codigo = NormalizarCodigo(codigoSede, nameof(codigoSede));
         foreach (char caracter in codigo)

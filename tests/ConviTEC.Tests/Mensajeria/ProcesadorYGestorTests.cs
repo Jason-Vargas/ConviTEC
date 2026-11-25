@@ -85,11 +85,16 @@ public sealed class ProcesadorMensajesSedeTests : IDisposable
     {
         await _sjo.Procesador.ProcesarAsync(Mensaje("LIM", null, new SolicitudSincronizacionCarga()), CancellationToken.None);
 
+        // Responde con su inventario y con sus estadísticas, ambos solo a quien pidió la sincronización.
         MensajeSede[] historial = _entorno.Red.ObtenerHistorial();
-        MensajeSede respuesta = Assert.Single(historial);
+        Assert.Equal(2, historial.Length);
+        MensajeSede respuesta = historial[0];
         Assert.Equal(TipoMensaje.ActualizacionInventario, respuesta.Tipo);
         Assert.Equal("LIM", respuesta.SedeDestino);
         Assert.Equal(2, respuesta.ObtenerCarga<ActualizacionInventarioCarga>().Existencias.Length);
+        Assert.Equal(TipoMensaje.ActualizacionEstadisticas, historial[1].Tipo);
+        Assert.Equal("SJO", historial[1].SedeOrigen);
+        Assert.Equal("LIM", historial[1].SedeDestino);
     }
 
     [Fact]
