@@ -88,6 +88,10 @@ New-NetFirewallRule -DisplayName "ConviTEC sede" -Direction Inbound -Protocol TC
 | `RabbitMQ:Usuario` / `RabbitMQ:Clave` | `convitec` / `convitec` | Credenciales. |
 | `RabbitMQ:SegundosEntreReintentos` | `5` | Espera entre intentos de conexión. |
 
+> **Nunca levante la misma sede en dos PCs:** las dos consumirían las mismas colas, RabbitMQ repartiría los mensajes
+> entre ellas y los datos quedarían inconsistentes. Con los scripts, use `-Sedes` en cada PC; el ejemplo completo
+> para dos computadoras está en el [README](../README.md#ejecutar-en-dos-pcs).
+
 ## 3. Varias sedes en la misma computadora
 
 Para probar todo en una sola PC están los scripts de la raíz del repositorio. Leen las sedes de
@@ -95,8 +99,8 @@ Para probar todo en una sola PC están los scripts de la raíz del repositorio. 
 (LIB 5101, ALA 5102, SJO 5103, LIM 5104) y sus datos en `data/<CODIGO>/`:
 
 ```powershell
-.un-sedes.ps1 -IniciarRabbit -AbrirNavegador     # Windows: una ventana por sede
-.un-sedes.ps1 -Sedes SJO,LIM                     # solo algunas sedes
+.\run-sedes.ps1 -IniciarRabbit -AbrirNavegador     # Windows: una ventana por sede
+.\run-sedes.ps1 -Sedes SJO,LIM                     # solo algunas sedes
 ```
 
 ```bash
@@ -107,7 +111,7 @@ Para probar todo en una sola PC están los scripts de la raíz del repositorio. 
 En Windows también se puede arrancar y apagar **todo** con doble clic: `iniciar.ps1` (Docker Desktop, RabbitMQ,
 `run-sedes.ps1` y una pestaña por sede cuando cada una responde) y `detener.ps1` (cierra las sedes y ejecuta
 `docker compose down`). `crear-accesos.ps1` deja los accesos directos en el escritorio. Ver la sección
-"Arranque rápido en Windows" del [README](../README.md).
+"Arranque con doble clic en Windows" del [README](../README.md).
 
 Sin los scripts, en cuatro terminales:
 
