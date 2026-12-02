@@ -1,6 +1,10 @@
 using System;
+using System.Text.Json.Serialization;
 using ConviTEC.Core.Entregas;
+using ConviTEC.Core.Estadisticas;
+using ConviTEC.Core.Inventario;
 using ConviTEC.Core.Mensajeria;
+using ConviTEC.Core.Pedidos;
 using ConviTEC.Core.Persistencia;
 using ConviTEC.Core.Red;
 using ConviTEC.Core.Reservas;
@@ -9,22 +13,26 @@ using ConviTEC.Domain.Sedes;
 using ConviTEC.Messaging;
 using ConviTEC.Persistence;
 using ConviTEC.Persistence.Red;
+using ConviTEC.Web.Api;
+using ConviTEC.Web.Api.Endpoints;
 using ConviTEC.Web.Configuracion;
 using ConviTEC.Web.Infraestructura;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 // =============================================================================
 // ConviTEC.Web - Punto de entrada de UNA sede.
 // Cada sede (Liberia, Alajuela, San José, Limón, ...) ejecuta esta misma aplicación con su propia
-// configuración (sección "ConviTEC": appsettings.json, variables ConviTEC__* o argumentos --ConviTEC:*).
+// configuración (sección "ConviTEC": appsettings.json, variables ConviTEC__* o argumentos --ConviTEC:*,
+// con atajos: --sede SJO --puerto 5103 --rabbit 192.168.1.50).
 // Aquí solo se COMPONEN las capas; la lógica vive en Core, Persistence y Messaging.
 // =============================================================================
 
-WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder builder = WebApplication.CreateBuilder(ArgumentosSede.Traducir(args));
 OpcionesSede opciones = OpcionesSede.Cargar(builder.Configuration, builder.Environment.ContentRootPath);
 
 if (opciones.PuertoHttp is int puerto)
@@ -34,6 +42,11 @@ if (opciones.PuertoHttp is int puerto)
 }
 
 builder.Services.AddSingleton(opciones);
+
+// API: enums como texto ("PendienteEntrega") y errores de lectura del cuerpo como excepción, para que
+// ManejadorErroresApi responda en JSON y en español (por defecto solo se lanzan en Development).
+builder.Services.ConfigureHttpJsonOptions(json => json.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.Configure<RouteHandlerOptions>(rutas => rutas.ThrowOnBadRequest = true);
 builder.Services.AddSingleton(opciones.RabbitMQ);
 
 // Red de distribución (data/grafo.json). Sin red válida la sede no puede operar: falla al arrancar.
@@ -47,8 +60,15 @@ builder.Services.AddSingleton(proveedor =>
     }
     if (!carga.Grafo.IntentarObtenerSede(opciones.CodigoSede, out Sede? sede))
     {
+        Sede[] declaradas = carga.Grafo.ObtenerSedes();
+        string[] codigos = new string[declaradas.Length];
+        for (int i = 0; i < declaradas.Length; i++)
+        {
+            codigos[i] = $"{declaradas[i].Codigo} ({declaradas[i].Nombre})";
+        }
         throw new InvalidOperationException(
-            $"La sede '{opciones.CodigoSede}' no está declarada en {opciones.ArchivoRed}. Revise ConviTEC:CodigoSede.");
+            $"La sede '{opciones.CodigoSede}' no está declarada en {opciones.ArchivoRed}. " +
+            $"Sedes disponibles: {string.Join(", ", codigos)}. Revise --sede o ConviTEC:CodigoSede.");
     }
     logger.LogInformation("Red cargada: {Vertices} vértices, {Rutas} rutas. Esta instancia es la sede {Sede} ({Nodo}).",
         carga.Grafo.CantidadVertices, carga.Grafo.CantidadRutas, sede.Codigo, sede.UbicacionNodo);
@@ -82,6 +102,18 @@ builder.Services.AddSingleton(proveedor => new CoordinadorReservas(
     proveedor.GetRequiredService<ILogger<CoordinadorReservas>>()));
 builder.Services.AddSingleton<ProcesadorMensajesSede>();
 builder.Services.AddSingleton<PlanificadorEntregas>();
+
+// Servicios de negocio que orquestan todo (inventario, pedidos, entregas, estadísticas).
+builder.Services.AddSingleton<ServicioInventario>();
+builder.Services.AddSingleton(proveedor => new ServicioPedidos(
+    proveedor.GetRequiredService<IRepositorioSede>(),
+    proveedor.GetRequiredService<GrafoDistribucion>(),
+    proveedor.GetRequiredService<ServicioInventario>(),
+    proveedor.GetRequiredService<CoordinadorReservas>(),
+    proveedor.GetRequiredService<ILogger<ServicioPedidos>>()));
+builder.Services.AddSingleton<ServicioEntregas>();
+builder.Services.AddSingleton<ServicioEstadisticas>();
+
 builder.Services.AddHostedService<ServicioMensajeriaSede>();
 
 WebApplication app = builder.Build();
@@ -90,35 +122,19 @@ WebApplication app = builder.Build();
 app.Services.GetRequiredService<GrafoDistribucion>();
 app.Services.GetRequiredService<IRepositorioSede>();
 
+// Errores de la API → JSON con código HTTP y mensaje claro.
+app.UseMiddleware<ManejadorErroresApi>();
+
 // Frontend estático (wwwroot/index.html).
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
-// Estado de la instancia: sede, conexión con RabbitMQ y sedes remotas de las que se tiene inventario.
-app.MapGet("/api/salud", (GrafoDistribucion red, IRepositorioSede repositorio, IBusMensajes bus) =>
-{
-    Sede sede = red.ObtenerSede(opciones.CodigoSede);
-    InventarioRemoto[] remotos = repositorio.ObtenerInventariosRemotos();
-    var sedesRemotas = new object[remotos.Length];
-    for (int i = 0; i < remotos.Length; i++)
-    {
-        sedesRemotas[i] = new
-        {
-            sede = remotos[i].CodigoSede,
-            productos = remotos[i].CantidadProductos,
-            actualizado = remotos[i].FechaActualizacion,
-        };
-    }
-
-    return Results.Ok(new
-    {
-        sede = sede.Codigo,
-        nombre = sede.Nombre,
-        nodo = sede.UbicacionNodo,
-        estado = "activo",
-        rabbitMq = new { conectado = bus.EstaConectado, host = $"{opciones.RabbitMQ.Host}:{opciones.RabbitMQ.Puerto}" },
-        sedesRemotas,
-    });
-});
+// API REST de la sede (ver ConviTEC.Web/Api/Endpoints).
+app.MapearApiConviTEC();
 
 app.Run();
+
+/// <summary>Punto de entrada; parcial y público para las pruebas de la API (WebApplicationFactory).</summary>
+public partial class Program
+{
+}

@@ -60,6 +60,10 @@ Directory.Build.props       -> net8.0, nullable, sin ImplicitUsings, analizador 
 BannedSymbols.txt           -> APIs prohibidas (reglas 1 y 2)
 docker-compose.yml          -> RabbitMQ con panel web (usuario convitec/convitec)
 docs/despliegue.md          -> cómo correr las sedes en varias computadoras
+run-sedes.ps1 / run-sedes.sh -> levantan todas (o algunas) sedes en esta PC; leen las sedes de data/grafo.json
+iniciar.ps1 / detener.ps1   -> Windows, doble clic: Docker + RabbitMQ + sedes (reusa run-sedes.ps1 -PassThru) / apagar todo
+crear-accesos.ps1           -> accesos directos "Iniciar/Detener ConviTEC" en el escritorio (rutas absolutas calculadas)
+README.md                   -> presentación y "Arranque rápido en Windows"
 src/
   ConviTEC.DataStructures   -> estructuras propias (listas, pilas, colas, heap, tabla hash, grafo...). Sin dependencias.
   ConviTEC.Domain           -> entidades (Sede, Producto, Existencia, Ruta, ...). -> DataStructures
@@ -69,7 +73,7 @@ src/
   ConviTEC.Messaging        -> implementación RabbitMQ (RabbitMQ.Client 7.x, API async). -> DataStructures, Domain, Core
   ConviTEC.Web              -> minimal API + wwwroot (frontend). Composición de dependencias. -> todos
 tests/
-  ConviTEC.Tests            -> xUnit
+  ConviTEC.Tests            -> xUnit (Web/: API real en memoria con WebApplicationFactory + BusEnMemoria)
 data/
   grafo.json                -> sedes (código + ubicacionNodo) y 15 rutas { id, origen, destino, tiempo (min) }
   seed/                     -> SEMILLA versionada (solo lectura)
@@ -105,7 +109,7 @@ Convención de errores: las operaciones que deben devolver un valor lanzan excep
 |---|---|---|
 | `Catalogo` | `Producto` | Inmutable; código único normalizado a MAYÚSCULAS; precio ≥ 0; igualdad por código. |
 | `Sedes` | `Sede` | `Codigo`, `Nombre`, `UbicacionNodo` (vértice del grafo). |
-| `Inventarios` | `ItemInventario` | `Disponible = Cantidad - CantidadReservada`. `Reservar` → `StockInsuficienteException`; `LiberarReserva` (cancelación); `ConfirmarSalida` (entrega). |
+| `Inventarios` | `ItemInventario` | `Disponible = Cantidad - CantidadReservada`. `Reservar` → `StockInsuficienteException`; `LiberarReserva` (cancelación); `ConfirmarSalida` (al aceptar el pedido). |
 | `Inventarios` | `InventarioRemoto`, `ExistenciaRemota` | Instantánea inmutable del inventario de OTRA sede (AVL por producto). |
 | `Pedidos` | `Pedido`, `LineaPedido`, `EstadoPedido` | Estados `Reservando → PendienteEntrega → Entregado`, o `→ Cancelado` (con motivo). Transición inválida → `TransicionEstadoInvalidaException`. Líneas solo en `Reservando`; mismo producto desde varias sedes = línea partida; producto+sede repetido se rechaza. `SedesParticipantes` se calcula desde el detalle. |
 | `Ventas` | `Venta`, `LineaVenta` | Se genera al entregar; identificada por `IdPedido` (una por pedido y sede); ≥ 1 línea. |
@@ -169,11 +173,66 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
   automática después; error al procesar → se reencola una vez.
 - Despliegue en varias PCs: ver `docs/despliegue.md`.
 
+## Servicios de negocio (`Core.Inventario`, `Core.Pedidos`, `Core.Entregas`)
+
+Orquestan todo; la API (Web) solo debe llamar a estos servicios.
+
+- `ServicioInventario`: inventario local (in-orden del AVL); `AgregarUnidadesAsync` (si la sede no tenía el producto
+  pero está en el catálogo global, lo registra con esos datos); `RegistrarProductoNuevoAsync` (código inexistente en
+  todo el catálogo); `ObtenerCatalogoGlobal` (cada producto con una entrada por sede de la red: local exacta + copias,
+  con `TieneDatos`). Toda modificación pasa por `ParticipanteReservas` (cerrojo, persistencia y difusión).
+- `ServicioPedidos.RegistrarPedidoAsync(lineas, destino)`:
+  1. Valida y reporta TODOS los errores (sin crear pedido ni consumir Id); combina productos repetidos.
+  2. Destino inalcanzable → Cancelado con la componente ("Liberia solo puede entregar en su componente: Liberia, Cañas").
+  3. `PlanificadorAbastecimiento`: local primero; luego sedes **alcanzables** de mayor disponibilidad (MergeSort;
+     empate por código), partiendo cantidades. No alcanza → Cancelado con lo que falta.
+  4. Guarda el pedido en Reservando → `CoordinadorReservas` (si algo falla libera todo → Cancelado con motivo).
+  5. Confirma en todas → **PendienteEntrega con stock ya descontado**. Confirmación no publicada → aceptado con advertencia.
+  `RecuperarAsync` (al conectar): cancela y libera los pedidos que quedaron en Reservando y reenvía ConfirmarReserva de
+  los PendienteEntrega (idempotente).
+- `ServicioEntregas`: pendientes propios; `CalcularSiguienteEntrega` y `PlanificarRecorrido` (sin efectos);
+  `EjecutarSiguienteEntrega` (paso a paso: se pasa la ubicación y el acumulado anteriores) y `EjecutarRecorridoCompleto`.
+  Al entregar: Entregado + FechaEntrega + TiempoTraslado (tramo) y una `Venta` en la sede receptora (líneas partidas
+  combinadas). Guarda el pedido y luego la venta; `RegistrarVentasFaltantes` (al arrancar) completa las que falten.
+- `ServicioEstadisticas` (`Core.Estadisticas`, solo lectura, solo `IRepositorioSede`): historial de ventas e historial
+  de pedidos (filtro opcional por estado) ordenables por fecha (`OrdenFecha`, por defecto lo más reciente primero;
+  empate por Id); pendientes (los más antiguos primero); ingresos totales; ingresos por producto y producto estrella
+  (AVL por código con Σ cantidad × precio de cada venta; empate → todos, por código; sin ventas → resultado explícito);
+  peores pedidos (₡ / min de tramo, MergeSort ascendente, empate → más antiguo y luego Id). **Tiempo 0** (entrega en la
+  propia sede): rendimiento indefinido (`null`), fuera del ranking y reportado aparte en `ObtenerSinTraslado()`.
+  Solo cuenta pedidos con `SedeReceptora` = la sede (el repositorio guarda también pedidos ajenos en los que participa).
+
+## API y frontend (`ConviTEC.Web`)
+
+- `Api/Endpoints/*`: una clase por área; solo llaman servicios de Core y `MapeadorDtos` (dominio → DTO).
+  `Api/Dtos/*`: records con arreglos `T[]` (las solicitudes son clases con propiedades opcionales, para validar y
+  reportar en español). JSON camelCase, enums como texto.
+- Rutas: `GET /api/sede` (alias `/api/salud`), `/api/grafo`, `/api/inventario/local`, `POST /api/inventario/agregar`
+  (producto conocido → suma unidades; desconocido → exige nombre, categoría y precio), `/api/catalogo/global`,
+  `POST /api/pedidos`, `GET /api/pedidos?estado=&orden=asc|desc`, `/api/pedidos/pendientes`, `/api/entregas/siguiente?desde=&acumulado=`,
+  `/api/entregas/plan`, `POST /api/entregas/entregar-siguiente` (cuerpo opcional `{desde, tiempoAcumulado}`),
+  `POST /api/entregas/recorrido-completo`, `/api/ventas?orden=`, `/api/estadisticas/producto-estrella`,
+  `/api/estadisticas/ingresos-por-producto`, `/api/estadisticas/peores-pedidos?n=5`.
+- `POST /api/pedidos` responde siempre `ResultadoPedidoDto`: **201** aceptado · **400** inválido (no se crea) ·
+  **422** rechazado por negocio (queda Cancelado con motivo).
+- Errores: `ManejadorErroresApi` (middleware) traduce excepciones a `ErrorDto {estado, error, detalles[]}`:
+  400 `SolicitudInvalidaException`/`ArgumentException`/JSON inválido · 404 `ElementoNoEncontradoException` ·
+  409 duplicado/stock/transición · 503 `ComunicacionNoDisponibleException` · 500 persistencia o inesperado (sin
+  detalles internos). La ruta comodín `/api/{**resto}` responde 404, 405 (otro método) o 415 (cuerpo sin JSON).
+- Entregas paso a paso: el servidor no guarda el progreso; el cliente reenvía `UbicacionFinal` y `TiempoTotalMinutos`.
+  Salida = ahora − acumulado, así cada llegada es ahora + tramo (nunca antes de la creación del pedido).
+- Frontend (`wwwroot`, JS vanilla en módulos): `js/api.js` (fetch + `ErrorApi`), `js/grafo.js` (SVG; posiciones por
+  fuerzas deterministas, una franja por componente conexa y rotación por eje principal; no hay coordenadas en
+  grafo.json), `js/app.js` (pestañas por `#hash`, catálogo global refrescado cada 5 s con celdas que cambian
+  resaltadas, estado del recorrido en `sessionStorage`). Todo texto de la API se escapa (`esc`).
+
 ## Configuración por sede
 
 Sección `ConviTEC` de `src/ConviTEC.Web/appsettings.json`, sobreescribible por variables de entorno
 (`ConviTEC__CodigoSede=LIB`, `ConviTEC__RabbitMQ__Host=192.168.1.10`, ...) o argumentos (`--ConviTEC:CodigoSede=LIB`).
-Se lee en `Web/Configuracion/OpcionesSede` y se valida al arrancar (sede inexistente → la sede no arranca).
+Se lee en `Web/Configuracion/OpcionesSede` y se valida al arrancar (sede inexistente → la sede no arranca y lista las
+disponibles). Atajos de línea de comandos (`Web/Configuracion/ArgumentosSede`): `--sede`, `--puerto`, `--rabbit`,
+`--rabbit-puerto`, `--datos` (forma `--sede SJO` o `--sede=SJO`).
 
 - `CodigoSede`: código de la sede que ejecuta esta instancia (debe existir en `grafo.json`).
 - `DirectorioDatos`: carpeta raíz de datos; la sede usa `{DirectorioDatos}/{SEDE}/` y la semilla `{DirectorioDatos}/seed/`.
@@ -189,7 +248,12 @@ dotnet build ConviTEC.sln
 dotnet test ConviTEC.sln
 docker compose up -d                                              # RabbitMQ local
 dotnet run --project src/ConviTEC.Web --launch-profile Liberia    # una sede
-dotnet run --project src/ConviTEC.Web -- --ConviTEC:CodigoSede=LIB --ConviTEC:PuertoHttp=5101 --ConviTEC:RabbitMQ:Host=192.168.1.50   # otra PC
+dotnet run --project src/ConviTEC.Web -- --sede SJO --puerto 5103 --rabbit 192.168.1.50   # atajos (otra PC)
+.un-sedes.ps1 -IniciarRabbit -AbrirNavegador                    # todas las sedes en esta PC (Windows, una ventana c/u)
+./run-sedes.sh --iniciar-rabbit                                   # ídem en bash (logs/<SEDE>.log, Ctrl+C detiene)
+powershell -ExecutionPolicy Bypass -File .\iniciar.ps1            # todo (abre Docker Desktop si hace falta); -SinPausa -SinNavegador
+powershell -ExecutionPolicy Bypass -File .\detener.ps1            # cierra solo procesos de src\ConviTEC.Web\bin\ + compose down
+powershell -ExecutionPolicy Bypass -File .\crear-accesos.ps1      # accesos directos en el escritorio
 ```
 
 ## Flujo de trabajo con git

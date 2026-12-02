@@ -46,6 +46,13 @@ Requisitos: **SDK de .NET 8** y una copia del repositorio (trae `data/grafo.json
 Se arranca indicando **el código de la sede**, **el puerto HTTP** y **la IP del broker**:
 
 ```powershell
+dotnet run --project src/ConviTEC.Web -- --sede LIB --puerto 5101 --rabbit 192.168.1.50
+```
+
+`--sede`, `--puerto`, `--rabbit`, `--rabbit-puerto` y `--datos` son atajos de las claves completas, que siguen
+funcionando:
+
+```powershell
 dotnet run --project src/ConviTEC.Web -- `
   --ConviTEC:CodigoSede=LIB `
   --ConviTEC:PuertoHttp=5101 `
@@ -81,13 +88,48 @@ New-NetFirewallRule -DisplayName "ConviTEC sede" -Direction Inbound -Protocol TC
 | `RabbitMQ:Usuario` / `RabbitMQ:Clave` | `convitec` / `convitec` | Credenciales. |
 | `RabbitMQ:SegundosEntreReintentos` | `5` | Espera entre intentos de conexión. |
 
-## 3. Verificar
+## 3. Varias sedes en la misma computadora
 
-- `http://<ip-de-la-sede>:<puerto>/api/salud` debe mostrar `"rabbitMq": { "conectado": true }` y, en
-  `sedesRemotas`, las demás sedes encendidas (se sincronizan solas al arrancar).
+Para probar todo en una sola PC están los scripts de la raíz del repositorio. Leen las sedes de
+`data/grafo.json` (no tienen sedes quemadas), compilan una vez y levantan cada sede con su puerto
+(LIB 5101, ALA 5102, SJO 5103, LIM 5104) y sus datos en `data/<CODIGO>/`:
+
+```powershell
+.un-sedes.ps1 -IniciarRabbit -AbrirNavegador     # Windows: una ventana por sede
+.un-sedes.ps1 -Sedes SJO,LIM                     # solo algunas sedes
+```
+
+```bash
+./run-sedes.sh --iniciar-rabbit                    # Linux/macOS/Git Bash: logs en logs/<SEDE>.log, Ctrl+C detiene todo
+./run-sedes.sh SJO LIM --rabbit 192.168.1.50
+```
+
+En Windows también se puede arrancar y apagar **todo** con doble clic: `iniciar.ps1` (Docker Desktop, RabbitMQ,
+`run-sedes.ps1` y una pestaña por sede cuando cada una responde) y `detener.ps1` (cierra las sedes y ejecuta
+`docker compose down`). `crear-accesos.ps1` deja los accesos directos en el escritorio. Ver la sección
+"Arranque rápido en Windows" del [README](../README.md).
+
+Sin los scripts, en cuatro terminales:
+
+```powershell
+dotnet run --project src/ConviTEC.Web -- --sede LIB --puerto 5101
+dotnet run --project src/ConviTEC.Web -- --sede ALA --puerto 5102
+dotnet run --project src/ConviTEC.Web -- --sede SJO --puerto 5103
+dotnet run --project src/ConviTEC.Web -- --sede LIM --puerto 5104
+```
+
+> Si se ejecuta la DLL directamente (`dotnet ConviTEC.Web.dll`), pase `--contentRoot` con la ruta **absoluta** de
+> `src/ConviTEC.Web`, para que encuentre `wwwroot` y la carpeta `data`.
+
+## 4. Verificar
+
+- La interfaz web de cada sede (`http://<ip-de-la-sede>:<puerto>/`) muestra en el encabezado
+  **RabbitMQ conectado** y cuántas sedes están sincronizadas; el **Catálogo global** se refresca cada 5 s.
+- `http://<ip-de-la-sede>:<puerto>/api/sede` debe mostrar `"rabbitMqConectado": true` y, en `sedes`, las demás
+  sedes encendidas con `"tieneDatos": true` (se sincronizan solas al arrancar).
 - En el panel de RabbitMQ (pestaña **Queues**) aparecen `sede.LIB`, `sede.LIB.difusion`, etc.
 
-## 4. Topología de RabbitMQ
+## 5. Topología de RabbitMQ
 
 | Elemento | Tipo | Uso |
 |---|---|---|
@@ -99,7 +141,7 @@ New-NetFirewallRule -DisplayName "ConviTEC sede" -Direction Inbound -Protocol TC
 Las colas son durables y los mensajes persistentes: si una sede está apagada, sus mensajes la esperan y los
 procesa al volver (en orden). Si el broker se cae, las sedes siguen atendiendo su API y se reconectan solas.
 
-## 5. Problemas frecuentes
+## 6. Problemas frecuentes
 
 | Síntoma en el log | Causa probable | Solución |
 |---|---|---|
@@ -107,4 +149,5 @@ procesa al volver (en orden). Si el broker se cae, las sedes siguen atendiendo s
 | `ACCESS_REFUSED` / `access refused` | Usuario `guest` o credenciales incorrectas | Usar `convitec`/`convitec` (o el usuario que creó). |
 | `La sede 'XYZ' no está declarada` | `CodigoSede` mal escrito | Usar un código de `data/grafo.json` (LIB, ALA, SJO, LIM). |
 | `address already in use` | El puerto HTTP ya está ocupado | Cambiar `PuertoHttp`. |
-| La sede no ve a las demás en `sedesRemotas` | Están en otro broker o apagadas | Revisar que todas apunten a la misma IP de broker. |
+| La sede no ve a las demás (`tieneDatos: false`) | Están en otro broker o apagadas | Revisar que todas apunten a la misma IP de broker. |
+| Las tildes se ven mal en la ventana de PowerShell | Script guardado sin BOM o consola en otra página de códigos | `run-sedes.ps1` ya está en UTF-8 con BOM y pone la consola en UTF-8. |
