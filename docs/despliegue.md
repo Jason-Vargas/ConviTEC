@@ -104,6 +104,11 @@ Para probar todo en una sola PC están los scripts de la raíz del repositorio. 
 ./run-sedes.sh SJO LIM --rabbit 192.168.1.50
 ```
 
+En Windows también se puede arrancar y apagar **todo** con doble clic: `iniciar.ps1` (Docker Desktop, RabbitMQ,
+`run-sedes.ps1` y una pestaña por sede cuando cada una responde) y `detener.ps1` (cierra las sedes y ejecuta
+`docker compose down`). `crear-accesos.ps1` deja los accesos directos en el escritorio. Ver la sección
+"Arranque rápido en Windows" del [README](../README.md).
+
 Sin los scripts, en cuatro terminales:
 
 ```powershell
