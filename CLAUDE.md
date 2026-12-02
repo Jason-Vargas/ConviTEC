@@ -60,12 +60,14 @@ Directory.Build.props       -> net8.0, nullable, sin ImplicitUsings, analizador 
 BannedSymbols.txt           -> APIs prohibidas (reglas 1 y 2)
 docker-compose.yml          -> RabbitMQ con panel web (usuario convitec/convitec)
 docs/despliegue.md          -> cómo correr las sedes en varias computadoras
+docs/uml.md                 -> diagramas Mermaid (clases por capa, arquitectura, secuencias)
+docs/diseno.md              -> diseño DI1–DI4: requerimientos, alternativas, comparativa, validación y limitaciones
 run-sedes.ps1 / run-sedes.sh -> levantan todas (o algunas) sedes en esta PC; leen las sedes de data/grafo.json
 iniciar.ps1 / detener.ps1   -> Windows, doble clic: Docker + RabbitMQ + sedes (reusa run-sedes.ps1 -PassThru) / apagar todo
 crear-accesos.ps1           -> accesos directos "Iniciar/Detener ConviTEC" en el escritorio (rutas absolutas calculadas)
-README.md                   -> presentación y "Arranque rápido en Windows"
+README.md                   -> presentación y "Arranque con doble clic en Windows"
 src/
-  ConviTEC.DataStructures   -> estructuras propias (listas, pilas, colas, heap, tabla hash, grafo...). Sin dependencias.
+  ConviTEC.DataStructures   -> estructuras propias (listas, pila, cola, AVL, montículo, MergeSort, QuickSort; el grafo está en Core.Red). Sin dependencias.
   ConviTEC.Domain           -> entidades (Sede, Producto, Existencia, Ruta, ...). -> DataStructures
   ConviTEC.Core             -> servicios de negocio, grafo de sedes, Dijkstra, estadísticas.
                                Define las INTERFACES de persistencia y mensajería. -> DataStructures, Domain
@@ -123,7 +125,7 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
 - En memoria: inventario = AVL por código de producto; pedidos = AVL por Id; ventas = `ListaEnlazada`;
   inventario global = AVL por código de sede.
 - Cada operación que modifica datos se guarda en el momento (archivo temporal + renombrar). Si falla, lanza
-  `ErrorPersistenciaException` y revierte el cambio en memoria. Los objetos devueltos son las instancias
+  `ErrorPersistenciaException` y revierte el cambio en memoria. (Excepción: los pedidos se mutan antes de guardar; ver L-03 en `docs/diseno.md`.) Los objetos devueltos son las instancias
   vivas: tras mutarlos (`item.Reservar`, `pedido.Confirmar`) hay que llamar `GuardarItem(s)` / `ActualizarPedido`.
 - Ids de pedido: `{SEDE}-NNNN` con consecutivo persistido (`GenerarIdPedido`); nunca reutiliza un Id existente.
 - Carga tolerante: si un archivo falta, se inicializa (inventario desde la semilla, lo demás vacío). Si está vacío
@@ -269,7 +271,7 @@ dotnet test ConviTEC.sln
 docker compose up -d                                              # RabbitMQ local
 dotnet run --project src/ConviTEC.Web --launch-profile Liberia    # una sede
 dotnet run --project src/ConviTEC.Web -- --sede SJO --puerto 5103 --rabbit 192.168.1.50   # atajos (otra PC)
-.un-sedes.ps1 -IniciarRabbit -AbrirNavegador                    # todas las sedes en esta PC (Windows, una ventana c/u)
+.\run-sedes.ps1 -IniciarRabbit -AbrirNavegador                    # todas las sedes en esta PC (Windows, una ventana c/u)
 ./run-sedes.sh --iniciar-rabbit                                   # ídem en bash (logs/<SEDE>.log, Ctrl+C detiene)
 powershell -ExecutionPolicy Bypass -File .\iniciar.ps1            # todo (abre Docker Desktop si hace falta); -SinPausa -SinNavegador
 powershell -ExecutionPolicy Bypass -File .\detener.ps1            # cierra solo procesos de src\ConviTEC.Web\bin\ + compose down
