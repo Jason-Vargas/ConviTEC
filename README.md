@@ -65,6 +65,20 @@ docker compose up -d                                          # solo RabbitMQ
 dotnet run --project src/ConviTEC.Web -- --sede SJO --puerto 5103 --rabbit 192.168.1.50   # una sede
 ```
 
+## Estadísticas por sede y globales
+
+La pestaña **Ventas y estadísticas** tiene un selector **Esta sede | Global**:
+
+- **Esta sede**: historial de ventas, ingresos, producto estrella y peores pedidos (₡ por minuto de traslado) de la sede.
+- **Global**: las mismas métricas sumando **toda la cadena**: producto estrella global, ingresos por producto con el
+  aporte de cada sede y peores pedidos con su sede. Una sede nunca lee los archivos de otra: cada sede difunde por
+  RabbitMQ una instantánea de sus estadísticas (al conectar, al responder una sincronización y tras cada entrega) y las
+  demás guardan una copia en `data/{SEDE}/estadisticas_global.json`. Si una sede está apagada o aún no ha enviado datos,
+  la pantalla lo indica ("Sin datos de: LIB") y esas cifras no la incluyen hasta que reaparezca.
+
+API: `GET /api/estadisticas/global/producto-estrella`, `/api/estadisticas/global/ingresos-por-producto` y
+`/api/estadisticas/global/peores-pedidos?n=5`.
+
 ## Compilar y probar
 
 ```bash

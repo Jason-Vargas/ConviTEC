@@ -76,4 +76,62 @@ public sealed class ApiVariasSedesTests : IAsyncLifetime
         Assert.Equal(enLimon - 2, await DisponibleEn(_clienteSanJose, "P001", "LIM"));
         Assert.Equal(0, await DisponibleEn(_clienteSanJose, "P001", "SJO"));
     }
+
+    private static async Task VenderYEntregarAsync(HttpClient cliente, string destino, string producto, int cantidad)
+    {
+        HttpResponseMessage pedido = await cliente.EnviarAsync("/api/pedidos",
+            new { destino, lineas = new[] { new { codigoProducto = producto, cantidad } } });
+        Assert.Equal(HttpStatusCode.Created, pedido.StatusCode);
+        ResultadoEntregasDto entrega = await (await cliente.PostAsync("/api/entregas/recorrido-completo", null)).LeerAsync<ResultadoEntregasDto>();
+        Assert.True(entrega.HuboEntregas);
+    }
+
+    [Fact]
+    public async Task EstadisticasGlobales_DosSedesEntregan_CadaUnaVeElRankingCombinado()
+    {
+        await VenderYEntregarAsync(_clienteSanJose, "Heredia", "P001", 2);   // SJO: ₡2 700 en 20 min  = 135 ₡/min
+        await VenderYEntregarAsync(_clienteLimon, "Cartago", "P005", 1);     // LIM: ₡4 100 en 135 min ≈ 30,37 ₡/min
+
+        foreach (HttpClient cliente in new[] { _clienteSanJose, _clienteLimon })
+        {
+            IngresosGlobalesDto ingresos = await (await cliente.GetAsync("/api/estadisticas/global/ingresos-por-producto")).LeerAsync<IngresosGlobalesDto>();
+            Assert.Equal(6800m, ingresos.IngresosTotales);
+            Assert.Equal(new[] { "P005", "P001" }, ClienteApi.Mapear(ingresos.Productos, p => p.Codigo));
+            Assert.Equal("LIM", Assert.Single(ingresos.Productos[0].PorSede).CodigoSede);
+
+            ProductoEstrellaGlobalDto estrella = await (await cliente.GetAsync("/api/estadisticas/global/producto-estrella")).LeerAsync<ProductoEstrellaGlobalDto>();
+            Assert.True(estrella.HayVentas);
+            Assert.False(estrella.HayEmpate);
+            Assert.Equal("P005", Assert.Single(estrella.Productos).Codigo);
+
+            PeoresPedidosGlobalesDto peores = await (await cliente.GetAsync("/api/estadisticas/global/peores-pedidos?n=5")).LeerAsync<PeoresPedidosGlobalesDto>();
+            Assert.Equal(new[] { "LIM", "SJO" }, ClienteApi.Mapear(peores.Peores, r => r.Sede));
+            Assert.Equal(2, peores.TotalEvaluados);
+
+            // Cobertura: SJO y LIM tienen datos; ALA y LIB nunca arrancaron en este entorno.
+            Assert.Equal("Sin datos de: ALA, LIB", ingresos.NotaCobertura);
+            Assert.Equal(ingresos.NotaCobertura, estrella.NotaCobertura);
+            Assert.Equal(ingresos.NotaCobertura, peores.NotaCobertura);
+            Assert.False(ClienteApi.Buscar(ingresos.Cobertura, s => s.Codigo == "LIB").TieneDatos);
+            Assert.True(ClienteApi.Buscar(ingresos.Cobertura, s => s.Codigo == "SJO").TieneDatos);
+        }
+
+        // Las métricas por sede siguen mostrando solo lo propio.
+        HistorialVentasDto ventasSanJose = await (await _clienteSanJose.GetAsync("/api/ventas")).LeerAsync<HistorialVentasDto>();
+        Assert.Equal(2700m, ventasSanJose.IngresosTotales);
+    }
+
+    [Fact]
+    public async Task EstadisticasGlobales_SinVentasYParametroInvalido()
+    {
+        ProductoEstrellaGlobalDto estrella = await (await _clienteSanJose.GetAsync("/api/estadisticas/global/producto-estrella")).LeerAsync<ProductoEstrellaGlobalDto>();
+        Assert.False(estrella.HayVentas);
+        Assert.Empty(estrella.Productos);
+        PeoresPedidosGlobalesDto peores = await (await _clienteSanJose.GetAsync("/api/estadisticas/global/peores-pedidos")).LeerAsync<PeoresPedidosGlobalesDto>();
+        Assert.Equal(5, peores.Solicitados);
+        Assert.Empty(peores.Peores);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await _clienteSanJose.GetAsync("/api/estadisticas/global/peores-pedidos?n=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _clienteSanJose.GetAsync("/api/estadisticas/global/peores-pedidos?n=abc")).StatusCode);
+    }
 }

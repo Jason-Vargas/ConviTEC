@@ -3,6 +3,7 @@ using ConviTEC.Core.Entregas;
 using ConviTEC.Core.Estadisticas;
 using ConviTEC.Core.Inventario;
 using ConviTEC.DataStructures.Arboles;
+using ConviTEC.DataStructures.Lineales;
 using ConviTEC.Domain.Inventarios;
 using ConviTEC.Domain.Pedidos;
 using ConviTEC.Domain.Sedes;
@@ -85,6 +86,40 @@ public static class MapeadorDtos
         rendimiento.ColonesPorMinuto is decimal valor ? decimal.Round(valor, 2) : null, rendimiento.SinTraslado);
 
     public static RendimientoPedidoDto[] Rendimientos(RendimientoPedido[] rendimientos) => Convertir(rendimientos, Rendimiento);
+
+    // ----- Estadísticas globales -----
+
+    public static CoberturaSedeDto[] Cobertura(CoberturaSede[] cobertura) => Convertir(cobertura, c =>
+        new CoberturaSedeDto(c.CodigoSede, c.NombreSede, c.EsLocal, c.TieneDatos, c.FechaActualizacion));
+
+    /// <summary>"Sin datos de: LIB, LIM" si falta alguna sede; cadena vacía si hay datos de todas.</summary>
+    public static string NotaCobertura(CoberturaSede[] cobertura)
+    {
+        var faltantes = new ListaEnlazada<string>();
+        foreach (CoberturaSede sede in cobertura)
+        {
+            if (!sede.TieneDatos)
+            {
+                faltantes.AgregarAlFinal(sede.CodigoSede);
+            }
+        }
+        return faltantes.Conteo == 0 ? string.Empty : $"Sin datos de: {string.Join(", ", faltantes.ToArray())}";
+    }
+
+    public static IngresoProductoGlobalDto IngresoGlobal(IngresoProductoGlobal ingreso) => new(ingreso.CodigoProducto,
+        ingreso.NombreProducto, ingreso.UnidadesVendidas, ingreso.Ingresos,
+        Convertir(ingreso.ObtenerAportes(), a => new AporteSedeDto(a.CodigoSede, a.UnidadesVendidas, a.Ingresos)));
+
+    public static IngresoProductoGlobalDto[] IngresosGlobales(IngresoProductoGlobal[] ingresos) => Convertir(ingresos, IngresoGlobal);
+
+    /// <summary>El rendimiento se redondea a 2 decimales (céntimos por minuto) para mostrarlo.</summary>
+    public static RendimientoPedidoGlobalDto RendimientoGlobal(RendimientoPedidoGlobal rendimiento) => new(rendimiento.CodigoSede,
+        rendimiento.IdPedido, rendimiento.Pedido.Destino, rendimiento.Pedido.FechaEntrega, rendimiento.Monto,
+        rendimiento.TiempoTrasladoMinutos, rendimiento.ColonesPorMinuto is decimal valor ? decimal.Round(valor, 2) : null,
+        rendimiento.SinTraslado);
+
+    public static RendimientoPedidoGlobalDto[] RendimientosGlobales(RendimientoPedidoGlobal[] rendimientos) =>
+        Convertir(rendimientos, RendimientoGlobal);
 
     /// <summary>Convierte un arreglo elemento por elemento (reemplazo propio de Select/ToArray).</summary>
     public static TDestino[] Convertir<TOrigen, TDestino>(TOrigen[] origen, Func<TOrigen, TDestino> convertir)
