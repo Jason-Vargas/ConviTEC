@@ -14,6 +14,24 @@ archivos. Las sedes **solo** se comunican por RabbitMQ, así que lo único que c
       └──────────────────────┘   └──────────────────────┘   └──────────────────────┘
 ```
 
+## Arranque asistido (Windows, recomendado)
+
+`iniciar.ps1` (o el acceso directo "Iniciar ConviTEC") pregunta cómo se va a ejecutar:
+
+| Modo | Qué hace en esta PC |
+|---|---|
+| **1) Local** | Docker + RabbitMQ + todas las sedes de `data/grafo.json`. |
+| **2) Broker** | Docker + RabbitMQ, muestra las IP que deben usar las otras PCs, abre el firewall (5672 y 15672; si no es administrador, imprime los comandos) y permite correr algunas sedes. |
+| **3) Sede** | Pide la IP del broker, comprueba que responda (AMQP) y levanta solo las sedes indicadas. |
+
+Al final, en cualquier modo, **verifica la red**: consulta al panel de RabbitMQ (`:15672`) qué sedes tienen un
+consumidor conectado en su cola `sede.{CODIGO}` y desde qué dirección. En los modos Broker y Sede espera a que se
+unan las sedes de las otras PCs (Enter = seguir esperando, `N` = continuar). Si el panel no es accesible desde la
+PC de sede, lo avisa y hay que mirar el indicador "RabbitMQ conectado" de cada sede.
+
+También sin preguntas: `.\iniciar.ps1 -Modo Sede -RabbitHost 192.168.1.50 -Sedes SJO,LIM`.
+Pasos manuales equivalentes, abajo.
+
 ## 1. En la PC del broker
 
 1. Instalar **Docker Desktop**.
