@@ -228,6 +228,100 @@ aprovecha.
 | Sincronización | [Secuencia 7.2](uml.md#72-sincronización-de-inventario-y-estadísticas) |
 | Entregas con Dijkstra | [Secuencia 7.3](uml.md#73-entrega-paso-a-paso-con-dijkstra) |
 
+### Arquitectura de despliegue
+
+Cuatro instancias de la misma aplicación; entre ellas solo viaja RabbitMQ (sin HTTP, archivos ni base de datos
+compartidos). Cada sede guarda sus propios archivos en `data/{CODIGO}/`.
+
+```mermaid
+flowchart TB
+    subgraph LIB["Sede LIB (puerto 5101)"]
+        NL["Navegador"] -->|HTTP| AL["ConviTEC.Web<br/>API + wwwroot"]
+        AL --> FL[("data/LIB/*.json")]
+    end
+    subgraph ALA["Sede ALA (puerto 5102)"]
+        NA["Navegador"] -->|HTTP| AA["ConviTEC.Web<br/>API + wwwroot"]
+        AA --> FA[("data/ALA/*.json")]
+    end
+    subgraph MQ["RabbitMQ (puerto 5672)"]
+        D{{"convitec.directo<br/>(direct)"}}
+        F{{"convitec.broadcast<br/>(fanout)"}}
+        QD["colas sede.CODIGO"]
+        QF["colas sede.CODIGO.difusion"]
+        D -->|"routing key = código"| QD
+        F -->|copia a todas| QF
+    end
+    subgraph SJO["Sede SJO (puerto 5103)"]
+        NS["Navegador"] -->|HTTP| AS["ConviTEC.Web<br/>API + wwwroot"]
+        AS --> FS[("data/SJO/*.json")]
+    end
+    subgraph LIM["Sede LIM (puerto 5104)"]
+        NM["Navegador"] -->|HTTP| AM["ConviTEC.Web<br/>API + wwwroot"]
+        AM --> FM[("data/LIM/*.json")]
+    end
+    AL <-->|AMQP| MQ
+    AA <-->|AMQP| MQ
+    AS <-->|AMQP| MQ
+    AM <-->|AMQP| MQ
+```
+
+### Reserva en dos fases (pedido con stock de otra sede)
+
+Ejemplo: SJO recibe un pedido de un producto que solo tiene LIM. Solo se valida la alcanzabilidad del **destino**; el
+stock puede salir de cualquier sede con existencias, esté o no conectada por el grafo (RF-08).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Usuario
+    participant SP as SJO ServicioPedidos
+    participant C as SJO CoordinadorReservas
+    participant G as SJO GestorRespuestasPendientes
+    participant PS as SJO ProcesadorMensajesSede
+    participant MQ as RabbitMQ
+    participant PL as LIM ProcesadorMensajesSede
+    participant RL as LIM ParticipanteReservas
+
+    U->>SP: POST /api/pedidos
+    SP->>SP: validar, EsAlcanzable (BFS) solo del destino y PlanificadorAbastecimiento (cualquier sede con stock)
+    SP->>SP: AgregarPedido (Reservando)
+    SP->>C: ReservarAsync(id, asignaciones)
+    Note over C: Las sedes se piden en paralelo. La parte local no usa mensajes
+    C->>G: Registrar(IdMensaje, plazo de 5 s)
+    C->>MQ: SolicitudReserva (directo a LIM)
+    MQ->>PL: cola sede.LIM
+    PL->>RL: ReservarAsync
+    RL->>RL: con cerrojo: reservar copias y GuardarOperacionReserva
+    RL->>MQ: ActualizacionInventario (difusión)
+    RL-->>PL: RespuestaReservaCarga
+    PL->>MQ: RespuestaReserva (IdCorrelacion = IdMensaje de la solicitud)
+    MQ->>PS: cola sede.SJO
+    PS->>G: EntregarRespuesta
+    G-->>C: completa la espera
+
+    alt Todas las sedes aceptan
+        C-->>SP: Exitosa
+        SP->>C: ConfirmarAsync(id, sedes)
+        C->>MQ: ConfirmarReserva
+        Note over C,MQ: No espera respuesta. Si no se puede publicar, el pedido queda aceptado con advertencia
+        MQ->>PL: ConfirmarReserva
+        PL->>RL: ConfirmarAsync: ConfirmarSalida (descuenta)
+        RL->>MQ: ActualizacionInventario (difusión)
+        SP->>SP: pedido.Confirmar y ActualizarPedido
+        SP-->>U: 201 PendienteEntrega
+    else Una sede rechaza, no responde o no hay broker
+        Note over C: Se libera en las que aceptaron y en las que no respondieron
+        C->>MQ: LiberarReserva
+        MQ->>PL: LiberarReserva
+        PL->>RL: LiberarAsync (si no había reserva, guarda una lápida)
+        C-->>SP: no exitosa, con motivo
+        SP->>SP: pedido.Cancelar(motivo)
+        SP-->>U: 422 Cancelado
+    end
+```
+
+Los demás diagramas (clases por capa, sincronización y entregas con Dijkstra) están en [uml.md](uml.md).
+
 Decisiones principales:
 
 1. **Capas con inversión de dependencias:** `Core` define `IRepositorioSede`, `IRepositorioEstadisticasGlobales` e
