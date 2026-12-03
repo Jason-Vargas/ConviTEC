@@ -92,7 +92,9 @@ try {
 
         $ids = @($servidores + $ventanas | ForEach-Object { $_.ProcessId })
         Wait-Process -Id $ids -Timeout 10 -ErrorAction SilentlyContinue
-        $siguen = @($ids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+        # Un proceso ya terminado puede seguir "visible" un momento si quien lo lanzó conserva su identificador: solo cuenta
+        # como abierto si no ha terminado (HasExited).
+        $siguen = @($ids | Where-Object { $p = Get-Process -Id $_ -ErrorAction SilentlyContinue; $null -ne $p -and -not $p.HasExited })
         if ($siguen.Count -gt 0) { throw "No se pudieron cerrar los procesos $($siguen -join ', '). Ciérralos desde el Administrador de tareas." }
     }
 

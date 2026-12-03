@@ -266,7 +266,16 @@ classDiagram
         +Confirmar()
         +Cancelar(motivo)
         +MarcarEntregado(minutos, fecha)
+        +CapturarEstado() EstadoGuardadoPedido
+        +RestaurarEstado(estado)
         +ObtenerSedesParticipantes() string[]
+    }
+    class EstadoGuardadoPedido {
+        <<record struct>>
+        +EstadoPedido Estado
+        +string MotivoRechazo
+        +double TiempoTrasladoMinutos
+        +DateTime FechaEntrega
     }
     class LineaPedido {
         +string CodigoProducto
@@ -317,6 +326,7 @@ classDiagram
     ReservaInventario --> EstadoReserva
     Pedido "1" *-- "0..*" LineaPedido : lista enlazada
     Pedido --> EstadoPedido
+    Pedido ..> EstadoGuardadoPedido : captura y restaura
     Venta "1" *-- "1..*" LineaVenta
     Venta "0..1" ..> "1" Pedido : por IdPedido
 ```
@@ -742,8 +752,10 @@ classDiagram
     }
     class BusRabbitMq {
         +event Conectado
+        +bool HayOtraInstanciaConectada
         +IniciarAsync()
         +PublicarAsync(mensaje)
+        +VerificarInstanciaUnicaAsync() bool
     }
     class OpcionesRabbitMq {
         +string Host

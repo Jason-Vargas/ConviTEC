@@ -95,6 +95,11 @@ async function cargarSede() {
     rabbit.className = `pastilla ${sede.rabbitMqConectado ? "ok" : "mal"}`;
     rabbit.textContent = sede.rabbitMqConectado ? "RabbitMQ conectado" : "Sin conexión con RabbitMQ";
     rabbit.title = `Broker: ${sede.servidorRabbitMq}`;
+    if (sede.otraInstanciaConectada) {
+      rabbit.className = "pastilla mal";
+      rabbit.textContent = "Otra instancia de esta sede está conectada";
+      rabbit.title = "Dos procesos usan el mismo código de sede: RabbitMQ reparte los mensajes entre ambos y esta sede no los recibe todos. Cierre la otra instancia.";
+    }
 
     const otras = sede.sedes.filter(s => !s.esLocal);
     const conDatos = otras.filter(s => s.tieneDatos).length;

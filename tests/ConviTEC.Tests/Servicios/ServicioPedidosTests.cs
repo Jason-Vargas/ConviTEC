@@ -1,9 +1,11 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using ConviTEC.Core.Mensajeria;
 using ConviTEC.Core.Mensajeria.Cargas;
 using ConviTEC.Core.Entregas;
 using ConviTEC.Core.Pedidos;
+using ConviTEC.Core.Persistencia;
 using ConviTEC.Core.Reservas;
 using ConviTEC.Domain.Catalogo;
 using ConviTEC.Domain.Inventarios;
@@ -231,6 +233,34 @@ public sealed class ServicioPedidosTests : IAsyncLifetime
 
         Assert.False(resultado.Aceptado);
         Assert.Contains("se piden 31, hay 30 disponibles en las demás sedes y la local", resultado.Pedido!.MotivoRechazo);
+    }
+
+    [Fact]
+    public async Task FalloAlGuardarLaCancelacion_ElPedidoSigueReservandoEnMemoria()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // El bloqueo exclusivo de archivos solo es obligatorio en Windows.
+        }
+
+        // Un pedido que quedó a medio reservar (la sede se cayó); al volver, la recuperación lo cancelaría.
+        var huerfano = new Pedido(_sjo.Repositorio.GenerarIdPedido(), DateTime.Now, "SJO", "Heredia");
+        huerfano.AgregarLinea(new LineaPedido("P001", 1, 1350m, "SJO"));
+        _sjo.Repositorio.AgregarPedido(huerfano);
+        string ruta = Path.Combine(_entorno.Raiz, "SJO", "pedidos.json");
+
+        using (new FileStream(ruta, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await Assert.ThrowsAsync<ErrorPersistenciaException>(() => _sjo.Pedidos.RecuperarAsync());
+        }
+
+        Assert.Equal(EstadoPedido.Reservando, huerfano.Estado);   // No se guardó, así que en memoria tampoco cambió.
+        Assert.Null(huerfano.MotivoRechazo);
+        Assert.Equal(EstadoPedido.Reservando, _entorno.Reiniciar("SJO").Repositorio.ObtenerPedido(huerfano.Id).Estado);
+
+        ResultadoRecuperacion luego = await _sjo.Pedidos.RecuperarAsync();   // Con el archivo disponible, ahora sí.
+        Assert.Equal(1, luego.PedidosCancelados);
+        Assert.Equal(EstadoPedido.Cancelado, huerfano.Estado);
     }
 
     [Fact]

@@ -136,8 +136,9 @@ public sealed class ServicioEntregas
             }
 
             ParadaEntrega parada = siguiente.Parada!;
+            EstadoGuardadoPedido[] anteriores = CapturarEstados(new[] { parada });
             PlanificadorEntregas.RegistrarParada(parada, fechaSalida);
-            Venta[] ventas = PersistirEntregas(new[] { parada });
+            Venta[] ventas = PersistirEntregas(new[] { parada }, anteriores);
             return new ResultadoEntregas(desdeCanonico, parada.Destino, new[] { parada }, ventas, siguiente.ObtenerNoEntregables());
         }
     }
@@ -156,9 +157,10 @@ public sealed class ServicioEntregas
                 return ResultadoEntregas.SinEntregas(recorrido.UbicacionInicial, recorrido.ObtenerNoEntregables());
             }
 
-            PlanificadorEntregas.RegistrarEntregas(recorrido, fechaSalida);
             ParadaEntrega[] paradas = recorrido.ObtenerParadas();
-            Venta[] ventas = PersistirEntregas(paradas);
+            EstadoGuardadoPedido[] anteriores = CapturarEstados(paradas);
+            PlanificadorEntregas.RegistrarEntregas(recorrido, fechaSalida);
+            Venta[] ventas = PersistirEntregas(paradas, anteriores);
             _logger.LogInformation("Recorrido completado: {Paradas} parada(s), {Pedidos} pedido(s), {Minutos} min.",
                 paradas.Length, ventas.Length, recorrido.TiempoTotalMinutos);
             return new ResultadoEntregas(recorrido.UbicacionInicial, recorrido.UbicacionFinal, paradas, ventas,
@@ -198,20 +200,75 @@ public sealed class ServicioEntregas
     // Auxiliares
     // =====================================================================
 
-    private Venta[] PersistirEntregas(ParadaEntrega[] paradas)
+    /// <summary>Pedidos de las paradas, en orden de parada y, dentro de cada una, el de la parada.</summary>
+    private static Pedido[] AplanarPedidos(ParadaEntrega[] paradas)
     {
-        var ventas = new ListaEnlazada<Venta>();
+        var pedidos = new ListaEnlazada<Pedido>();
         foreach (ParadaEntrega parada in paradas)
         {
             foreach (Pedido pedido in parada.ObtenerPedidos())
             {
+                pedidos.AgregarAlFinal(pedido);
+            }
+        }
+        return pedidos.ToArray();
+    }
+
+    /// <summary>Estado de cada pedido de las paradas ANTES de marcarlos como entregados (mismo orden que <see cref="AplanarPedidos"/>).</summary>
+    private static EstadoGuardadoPedido[] CapturarEstados(ParadaEntrega[] paradas)
+    {
+        Pedido[] pedidos = AplanarPedidos(paradas);
+        var estados = new EstadoGuardadoPedido[pedidos.Length];
+        for (int i = 0; i < pedidos.Length; i++)
+        {
+            estados[i] = pedidos[i].CapturarEstado();
+        }
+        return estados;
+    }
+
+    /// <summary>
+    /// Guarda los pedidos entregados y sus ventas UNO por UNO. El planificador ya los marcó como Entregado en memoria; como
+    /// cada escritura de pedidos.json incluye todos los pedidos en memoria, primero se devuelven a su estado anterior y se
+    /// van aplicando y guardando de a uno. Si una escritura falla, ese pedido y los que faltan vuelven en memoria a como
+    /// estaban (siguen PendienteEntrega, igual que en disco), los ya guardados quedan entregados con su venta, y se
+    /// relanza el error (L-03).
+    /// </summary>
+    private Venta[] PersistirEntregas(ParadaEntrega[] paradas, EstadoGuardadoPedido[] anteriores)
+    {
+        Pedido[] pedidos = AplanarPedidos(paradas);
+        var entregados = new EstadoGuardadoPedido[pedidos.Length];
+        for (int i = 0; i < pedidos.Length; i++)
+        {
+            entregados[i] = pedidos[i].CapturarEstado();
+            pedidos[i].RestaurarEstado(anteriores[i]);
+        }
+
+        var ventas = new ListaEnlazada<Venta>();
+        int guardados = 0;   // Pedidos ya guardados como Entregado en disco.
+        try
+        {
+            for (int i = 0; i < pedidos.Length; i++)
+            {
+                Pedido pedido = pedidos[i];
+                pedido.RestaurarEstado(entregados[i]);
                 _repositorio.ActualizarPedido(pedido);
+                guardados = i + 1;
+
+                // Ya está guardado como Entregado: si falla la venta, el pedido se queda así y RegistrarVentasFaltantes la completa.
                 Venta venta = CrearVenta(pedido);
                 _repositorio.RegistrarVenta(venta);
                 ventas.AgregarAlFinal(venta);
-                _logger.LogInformation("Pedido {Pedido} entregado en {Destino} (tramo {Minutos} min); venta ₡{Monto:N0}.",
-                    pedido.Id, parada.Destino, parada.TiempoTramoMinutos, venta.MontoTotal);
+                _logger.LogInformation("Pedido {Pedido} entregado en {Destino}; venta ₡{Monto:N0}.", pedido.Id, pedido.DestinoEntrega, venta.MontoTotal);
             }
+        }
+        catch (ErrorPersistenciaException)
+        {
+            // Los pedidos que no se llegaron a guardar vuelven en memoria a PendienteEntrega: memoria y disco coinciden.
+            for (int i = guardados; i < pedidos.Length; i++)
+            {
+                pedidos[i].RestaurarEstado(anteriores[i]);
+            }
+            throw;
         }
         return ventas.ToArray();
     }

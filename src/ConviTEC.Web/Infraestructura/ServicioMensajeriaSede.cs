@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using ConviTEC.Core.Entregas;
@@ -46,7 +47,25 @@ public sealed class ServicioMensajeriaSede : BackgroundService
 
         _procesador.Conectar();
         _bus.Conectado += () => AlConectarAsync(detener);
-        return _bus.IniciarAsync(detener);
+        return IniciarYVigilarAsync(detener);
+    }
+
+    /// <summary>Conecta y, ya conectado, vuelve a verificar cada 30 s que no haya otra instancia de esta misma sede.</summary>
+    private async Task IniciarYVigilarAsync(CancellationToken detener)
+    {
+        await _bus.IniciarAsync(detener).ConfigureAwait(false);
+        using var reloj = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (await reloj.WaitForNextTickAsync(detener).ConfigureAwait(false))
+            {
+                await _bus.VerificarInstanciaUnicaAsync(detener).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Apagado de la aplicación.
+        }
     }
 
     private async Task AlConectarAsync(CancellationToken detener)

@@ -1,7 +1,9 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using ConviTEC.Core.Entregas;
 using ConviTEC.Core.Pedidos;
+using ConviTEC.Core.Persistencia;
 using ConviTEC.Domain.Pedidos;
 using ConviTEC.Domain.Ventas;
 using ConviTEC.Tests.Mensajeria;
@@ -230,6 +232,40 @@ public sealed class ServicioEntregasTests : IAsyncLifetime
             ids[i] = pedidos[i].Id;
         }
         return ids;
+    }
+
+    [Fact]
+    public async Task FalloAlGuardarLaEntrega_LosPedidosNoGuardadosSiguenPendientesEnMemoriaYSePuedeReintentar()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // El bloqueo exclusivo de archivos solo es obligatorio en Windows.
+        }
+
+        Pedido heredia = await Registrar("Heredia");
+        Pedido limon = await Registrar("Limón");
+        DateTime salida = DateTime.Now.AddMinutes(1);
+        string ruta = Path.Combine(_entorno.Raiz, "SJO", "pedidos.json");
+
+        using (new FileStream(ruta, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Throws<ErrorPersistenciaException>(() => _sjo.Entregas.EjecutarRecorridoCompleto(salida));
+        }
+
+        // Memoria == disco: nada quedó entregado, ni en los objetos ni en el repositorio, ni hay ventas.
+        Assert.Equal(EstadoPedido.PendienteEntrega, heredia.Estado);
+        Assert.Equal(EstadoPedido.PendienteEntrega, limon.Estado);
+        Assert.Null(heredia.FechaEntrega);
+        Assert.Null(limon.TiempoTrasladoMinutos);
+        Assert.Equal(2, _sjo.Entregas.ObtenerPendientes().Length);
+        Assert.Empty(_sjo.Repositorio.ObtenerVentas());
+        Assert.All(_entorno.Reiniciar("SJO").Repositorio.ObtenerPedidos(), p => Assert.Equal(EstadoPedido.PendienteEntrega, p.Estado));
+
+        // Con el archivo disponible, el mismo recorrido se puede ejecutar.
+        ResultadoEntregas reintento = _sjo.Entregas.EjecutarRecorridoCompleto(salida);
+        Assert.True(reintento.HuboEntregas);
+        Assert.Equal(2, reintento.ObtenerVentas().Length);
+        Assert.Equal(EstadoPedido.Entregado, _sjo.Repositorio.ObtenerPedido(heredia.Id).Estado);
     }
 
     [Fact]

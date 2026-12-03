@@ -30,6 +30,12 @@ namespace ConviTEC.Messaging;
 /// automática del cliente (conexión, canales, colas y consumidores); el evento <see cref="Conectado"/> avisa al volver.</item>
 /// <item>Publicar sin conexión → <see cref="ComunicacionNoDisponibleException"/>.</item>
 /// </list>
+/// <para><b>Una sola instancia por sede</b>: si DOS procesos (o computadoras) usan el mismo código de sede, RabbitMQ reparte
+/// los mensajes de <c>sede.{CODIGO}</c> entre ambos y cada uno se queda con la mitad (se pierden respuestas de reserva e
+/// inventarios). No se usan consumidores exclusivos porque, tras un corte de red, la recuperación automática del cliente
+/// podría quedar rechazada mientras el broker aún no cierra la conexión vieja. En su lugar,
+/// <see cref="VerificarInstanciaUnicaAsync"/> cuenta los consumidores de las colas propias y avisa en el log, en
+/// <see cref="HayOtraInstanciaConectada"/> (que muestra la API y el frontend) y en los scripts de arranque.</para>
 /// </summary>
 public sealed class BusRabbitMq : IBusMensajes, IAsyncDisposable
 {
@@ -44,6 +50,7 @@ public sealed class BusRabbitMq : IBusMensajes, IAsyncDisposable
     private IChannel? _canalConsumo;
     private IChannel? _canalPublicacion;
     private CancellationToken _cancelacionGeneral;
+    private int _otraInstancia;   // 1 si alguna cola propia tiene más de un consumidor (Interlocked).
 
     public BusRabbitMq(string codigoSede, OpcionesRabbitMq opciones, ILogger<BusRabbitMq> logger)
     {
@@ -61,6 +68,54 @@ public sealed class BusRabbitMq : IBusMensajes, IAsyncDisposable
     public event Func<Task>? Conectado;
 
     public bool EstaConectado => _conexion is { IsOpen: true } && _canalPublicacion is { IsOpen: true };
+
+    /// <summary>
+    /// true si, en la última verificación, alguna de las colas de esta sede tenía más de un consumidor: otra instancia con
+    /// el mismo código de sede está conectada y los mensajes se están repartiendo entre las dos.
+    /// </summary>
+    public bool HayOtraInstanciaConectada => Volatile.Read(ref _otraInstancia) == 1;
+
+    /// <summary>
+    /// Cuenta los consumidores de <c>sede.{CODIGO}</c> y <c>sede.{CODIGO}.difusion</c> (esta instancia aporta uno a cada una).
+    /// Más de uno = otra instancia de la misma sede (otro proceso huérfano u otra computadora): se registra una advertencia.
+    /// Nunca lanza: sin conexión o ante un error, deja el último valor y devuelve <see cref="HayOtraInstanciaConectada"/>.
+    /// </summary>
+    public async Task<bool> VerificarInstanciaUnicaAsync(CancellationToken cancelacion = default)
+    {
+        IChannel? canal = _canalPublicacion;
+        if (canal is not { IsOpen: true })
+        {
+            return HayOtraInstanciaConectada;
+        }
+
+        try
+        {
+            string colaDirecta = OpcionesRabbitMq.ColaDirecta(_codigoSede);
+            string colaDifusion = OpcionesRabbitMq.ColaDifusion(_codigoSede);
+            uint enDirecta = (await canal.QueueDeclarePassiveAsync(colaDirecta, cancelacion).ConfigureAwait(false)).ConsumerCount;
+            uint enDifusion = (await canal.QueueDeclarePassiveAsync(colaDifusion, cancelacion).ConfigureAwait(false)).ConsumerCount;
+            bool duplicada = enDirecta > 1 || enDifusion > 1;
+
+            bool eraDuplicada = Interlocked.Exchange(ref _otraInstancia, duplicada ? 1 : 0) == 1;
+            if (duplicada && !eraDuplicada)
+            {
+                _logger.LogWarning(
+                    "Hay {Consumidores} consumidores en la cola {Cola} (y {Difusion} en {ColaDifusion}): OTRA INSTANCIA de la sede {Sede} está " +
+                    "conectada al mismo broker (otro proceso huérfano u otra computadora con el mismo código). RabbitMQ reparte los mensajes " +
+                    "entre las dos y esta sede no recibirá todos. Cierre la otra instancia.",
+                    enDirecta, colaDirecta, enDifusion, colaDifusion, _codigoSede);
+            }
+            else if (!duplicada && eraDuplicada)
+            {
+                _logger.LogInformation("La otra instancia de la sede {Sede} ya no está conectada: las colas tienen un solo consumidor.", _codigoSede);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug("No se pudo verificar la instancia única de la sede {Sede}: {Error}", _codigoSede, ex.Message);
+        }
+        return HayOtraInstanciaConectada;
+    }
 
     public void EstablecerManejador(Func<MensajeSede, CancellationToken, Task> manejador)
     {
@@ -82,6 +137,7 @@ public sealed class BusRabbitMq : IBusMensajes, IAsyncDisposable
             {
                 await ConectarAsync(cancelacion).ConfigureAwait(false);
                 _logger.LogInformation("Sede {Sede} conectada a RabbitMQ en {Host}:{Puerto}.", _codigoSede, _opciones.Host, _opciones.Puerto);
+                await VerificarInstanciaUnicaAsync(cancelacion).ConfigureAwait(false);
                 await NotificarConectadoAsync().ConfigureAwait(false);
                 return;
             }
@@ -340,6 +396,7 @@ public sealed class BusRabbitMq : IBusMensajes, IAsyncDisposable
     private async Task AlRecuperarConexionAsync(object remitente, AsyncEventArgs argumentos)
     {
         _logger.LogInformation("Conexión con RabbitMQ recuperada.");
+        await VerificarInstanciaUnicaAsync(_cancelacionGeneral).ConfigureAwait(false);
         await NotificarConectadoAsync().ConfigureAwait(false);
     }
 

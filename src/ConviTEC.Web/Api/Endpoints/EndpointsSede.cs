@@ -24,7 +24,8 @@ public static class EndpointsSede
     }
 
     /// <summary>Sede actual, estado de RabbitMQ y, por cada sede de la red, si ya se recibió su inventario.</summary>
-    private static IResult ObtenerInfoSede(OpcionesSede opciones, GrafoDistribucion red, IRepositorioSede repositorio, IBusMensajes bus)
+    private static IResult ObtenerInfoSede(OpcionesSede opciones, GrafoDistribucion red, IRepositorioSede repositorio, IBusMensajes bus,
+        ConviTEC.Messaging.BusRabbitMq busRabbit)
     {
         Sede local = red.ObtenerSede(opciones.CodigoSede);
         ArbolAVL<string, bool> alcanzables = IndiceAlcanzables(red, local.UbicacionNodo);
@@ -55,7 +56,7 @@ public static class EndpointsSede
 
         return Results.Ok(new InfoSedeDto(local.Codigo, local.Nombre, local.UbicacionNodo, bus.EstaConectado,
             $"{opciones.RabbitMQ.Host}:{opciones.RabbitMQ.Puerto}", estados, repositorio.ObtenerAdvertenciasCarga(),
-            local.Ubicacion, local.Latitud, local.Longitud));
+            local.Ubicacion, local.Latitud, local.Longitud, busRabbit.HayOtraInstanciaConectada));
     }
 
     /// <summary>Vértices (marcando sedes y si son alcanzables desde la sede local) y aristas, para dibujar el grafo.</summary>

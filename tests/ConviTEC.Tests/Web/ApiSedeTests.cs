@@ -87,6 +87,14 @@ public sealed class ApiSedeTests : IDisposable
     }
 
     [Fact]
+    public async Task Sede_SinOtraInstanciaConectada_NoAvisa()
+    {
+        InfoSedeDto sede = await Obtener<InfoSedeDto>("/api/sede");
+
+        Assert.False(sede.OtraInstanciaConectada);   // Sin broker real no hay consumidores duplicados que detectar.
+    }
+
+    [Fact]
     public async Task Grafo_NodosYAristasParaDibujar()
     {
         GrafoDto grafo = await Obtener<GrafoDto>("/api/grafo");

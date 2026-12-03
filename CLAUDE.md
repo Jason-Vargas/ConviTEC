@@ -133,8 +133,14 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
 - En memoria: inventario = AVL por código de producto; pedidos = AVL por Id; ventas = `ListaEnlazada`;
   inventario global = AVL por código de sede.
 - Cada operación que modifica datos se guarda en el momento (archivo temporal + renombrar). Si falla, lanza
-  `ErrorPersistenciaException` y revierte el cambio en memoria. (Excepción: los pedidos se mutan antes de guardar; ver L-03 en `docs/diseno.md`.) Los objetos devueltos son las instancias
+  `ErrorPersistenciaException` y revierte el cambio en memoria. Los objetos devueltos son las instancias
   vivas: tras mutarlos (`item.Reservar`, `pedido.Confirmar`) hay que llamar `GuardarItem(s)` / `ActualizarPedido`.
+  **Pedidos (L-03 resuelta)**: como los servicios mutan la instancia viva y luego guardan, un pedido que no se pudo guardar
+  vuelve en memoria a su estado anterior (`Pedido.CapturarEstado()` / `RestaurarEstado()`, foto `EstadoGuardadoPedido`): en
+  `ServicioPedidos` (`CambiarYGuardar`: confirmar, cancelar, recuperar) y en `ServicioEntregas.PersistirEntregas`, que
+  guarda los pedidos entregados de a uno (cada escritura de `pedidos.json` incluye todos los pedidos en memoria, así que
+  primero se devuelven al estado anterior y se aplican y guardan de a uno; los no guardados siguen PendienteEntrega).
+  Se eligió revertir en vez de trabajar sobre copias porque los servicios, la API y las pruebas comparten las instancias vivas.
 - Ids de pedido: `{SEDE}-NNNN` con consecutivo persistido (`GenerarIdPedido`); nunca reutiliza un Id existente.
 - Carga tolerante: si un archivo falta, se inicializa (inventario desde la semilla, lo demás vacío). Si está vacío
   o corrupto, se renombra a `*.corrupto-FECHA` y se reinicializa. Si hay registros inválidos, se omiten solo esos
@@ -193,6 +199,16 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
 - Reservas (`Domain.Inventarios.ReservaInventario`, inmutable) e Ids de mensajes procesados se guardan en
   `inventario.json` junto con las existencias: **una sola escritura atómica por operación**. Idempotencia doble: por
   IdMensaje y por estado de la reserva del pedido. Liberar sin reserva deja una "lápida", que rechaza una solicitud tardía.
+- **Una sola instancia por sede**: si dos procesos o computadoras usan el mismo código de sede, RabbitMQ reparte los mensajes de
+  `sede.{CODIGO}` entre ambos y cada uno recibe solo una parte (se pierden respuestas de reserva e inventarios). No se usan
+  consumidores exclusivos (tras un corte de red la recuperación automática del cliente podría ser rechazada mientras el
+  broker aún no cierra la conexión vieja). `BusRabbitMq.VerificarInstanciaUnicaAsync` cuenta los consumidores de las colas
+  propias (`QueueDeclarePassive`) al conectar, al recuperar la conexión y cada 30 s (`ServicioMensajeriaSede`); si hay más de
+  uno registra una advertencia y `GET /api/sede` devuelve `otraInstanciaConectada: true` (el frontend lo muestra en rojo).
+  `iniciar.ps1` cuenta los consumidores por cola en su verificación de red y avisa; también avisa de las sedes que "ya
+  estaban corriendo" (procesos viejos) y `detener.ps1` ya no se confunde con procesos terminados que el padre aún retiene.
+  Un consumidor con IP origen distinta (p. ej. 192.168.x.x) es otra computadora; con Docker Desktop las conexiones locales
+  aparecen como 172.x.0.1.
 - Errores: broker caído → `ComunicacionNoDisponibleException`; reintentos de conexión al arrancar y recuperación
   automática después; error al procesar → se reencola una vez.
 - Despliegue en varias PCs: ver `docs/despliegue.md`.
