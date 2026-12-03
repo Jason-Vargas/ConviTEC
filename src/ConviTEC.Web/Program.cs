@@ -48,6 +48,7 @@ builder.Services.AddSingleton(opciones);
 builder.Services.ConfigureHttpJsonOptions(json => json.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.Configure<RouteHandlerOptions>(rutas => rutas.ThrowOnBadRequest = true);
 builder.Services.AddSingleton(opciones.RabbitMQ);
+builder.Services.AddSingleton(opciones.CrearHorarioSalidas());   // Salidas diarias (11:00 y 15:00 por defecto).
 
 // Red de distribución (data/grafo.json). Sin red válida la sede no puede operar: falla al arrancar.
 builder.Services.AddSingleton(proveedor =>

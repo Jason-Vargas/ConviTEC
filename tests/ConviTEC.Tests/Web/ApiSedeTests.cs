@@ -328,6 +328,81 @@ public sealed class ApiSedeTests : IDisposable
     }
 
     [Fact]
+    public async Task Entregas_Salidas_ListaLasHorasConfiguradasYLaProxima()
+    {
+        SalidasDto salidas = await Obtener<SalidasDto>("/api/entregas/salidas");
+
+        Assert.Equal(new[] { "11:00", "15:00" }, salidas.Horas);   // Vienen de appsettings.json, no del código.
+        Assert.True(salidas.Proxima >= DateTime.Now.AddSeconds(-5));
+        Assert.Contains(salidas.Proxima.ToString("HH:mm"), salidas.Horas);
+        Assert.Equal(6, salidas.Disponibles.Length);                // 3 días × 2 salidas.
+        Assert.Equal(salidas.Proxima, salidas.Disponibles[0]);
+    }
+
+    [Fact]
+    public async Task Entregas_ConSalidaElegida_LaFechaDeEntregaEsSalidaMasAcumulado()
+    {
+        PedidoDto heredia = await RegistrarAceptado("Heredia");
+        PedidoDto cartago = await RegistrarAceptado("Cartago");
+        DateTime salida = DateTime.Today.AddDays(2).AddHours(15);   // 15:00 pasado mañana.
+        string texto = salida.ToString("yyyy-MM-ddTHH:mm");
+
+        PlanRecorridoDto plan = await Obtener<PlanRecorridoDto>($"/api/entregas/plan?salida={texto}");
+        Assert.Equal(salida, plan.Salida);
+        Assert.Equal(0, plan.PendientesPosteriores);
+
+        ResultadoEntregasDto primera = await (await _cliente.EnviarAsync("/api/entregas/entregar-siguiente",
+            new { salida = texto })).LeerAsync<ResultadoEntregasDto>();
+        Assert.Equal(salida, primera.Salida);
+        ResultadoEntregasDto segunda = await (await _cliente.EnviarAsync("/api/entregas/entregar-siguiente",
+            new { desde = primera.UbicacionFinal, tiempoAcumulado = primera.TiempoTotalMinutos, salida = texto })).LeerAsync<ResultadoEntregasDto>();
+
+        Assert.Equal(salida.AddMinutes(20), Assert.Single(primera.Paradas).Pedidos[0].FechaEntrega);        // Heredia.
+        Assert.Equal(salida.AddMinutes(85), Assert.Single(segunda.Paradas).Pedidos[0].FechaEntrega);        // + 65 hasta Cartago.
+        Assert.Equal(heredia.Id, primera.Paradas[0].Pedidos[0].Id);
+        Assert.Equal(cartago.Id, segunda.Paradas[0].Pedidos[0].Id);
+    }
+
+    [Fact]
+    public async Task Entregas_SalidaAnteriorALosPedidos_NoLosIncluyeYLosCuenta()
+    {
+        await RegistrarAceptado("Heredia");
+        DateTime hoyALas11 = DateTime.Today.AddHours(11);   // Salida válida que, si ya pasó, es anterior a la creación del pedido.
+        if (hoyALas11 >= DateTime.Now)
+        {
+            return;   // Antes de las 11:00 de hoy esa salida aún no ocurrió: la situación no se puede armar.
+        }
+
+        PlanRecorridoDto plan = await Obtener<PlanRecorridoDto>($"/api/entregas/plan?salida={hoyALas11:yyyy-MM-ddTHH:mm}");
+
+        Assert.Empty(plan.Paradas);
+        Assert.Equal(1, plan.PendientesPosteriores);   // Espera a la siguiente salida.
+    }
+
+    [Theory]
+    [InlineData("2099-12-03T11:00", "fuera de rango")]
+    [InlineData("2000-01-01T11:00", "fuera de rango")]
+    [InlineData("hoy", "no es una fecha y hora válida")]
+    public async Task Entregas_SalidaInvalida_400(string salida, string fragmento)
+    {
+        ErrorDto error = await EsperarError(await _cliente.GetAsync($"/api/entregas/plan?salida={salida}"), HttpStatusCode.BadRequest);
+
+        Assert.Contains(fragmento, error.Error);
+    }
+
+    [Fact]
+    public async Task Entregas_SalidaQueNoEsUnaHoraProgramada_400ListandoLasValidas()
+    {
+        string noProgramada = DateTime.Today.AddDays(1).AddHours(12).ToString("yyyy-MM-ddTHH:mm");
+
+        ErrorDto error = await EsperarError(await _cliente.GetAsync($"/api/entregas/siguiente?salida={noProgramada}"), HttpStatusCode.BadRequest);
+        Assert.Contains("no es una salida programada", error.Error);
+        Assert.Contains("11:00, 15:00", error.Error);
+
+        await EsperarError(await _cliente.EnviarAsync("/api/entregas/recorrido-completo", new { salida = noProgramada }), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Entregas_ParametrosInvalidos_400()
     {
         ErrorDto ubicacion = await EsperarError(await _cliente.GetAsync("/api/entregas/siguiente?desde=Narnia"), HttpStatusCode.BadRequest);

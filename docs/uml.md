@@ -390,10 +390,18 @@ classDiagram
         +MotivoNoEntregable Motivo
         +string Detalle
     }
+    class HorarioSalidas {
+        +int CantidadPorDia
+        +Desde(textos)$ HorarioSalidas
+        +ProximaSalida(ahora) DateTime
+        +ProximasSalidas(ahora, cantidad) DateTime[]
+        +EsSalidaProgramada(salida) bool
+    }
     class ServicioEntregas {
         +ObtenerPendientes() Pedido[]
-        +CalcularSiguienteEntrega(...) SiguienteEntrega
-        +PlanificarRecorrido() RecorridoEntregas
+        +ObtenerPendientesParaSalida(salida) Pedido[]
+        +CalcularSiguienteEntrega(ubicacion, acumulado, salida) SiguienteEntrega
+        +PlanificarRecorrido(salida) RecorridoEntregas
         +EjecutarSiguienteEntrega(...) ResultadoEntregas
         +EjecutarRecorridoCompleto(salida) ResultadoEntregas
         +RegistrarVentasFaltantes() int
@@ -419,6 +427,7 @@ classDiagram
     RecorridoEntregas "1" *-- "0..*" PedidoNoEntregable
     SiguienteEntrega "1" *-- "0..1" ParadaEntrega
     ParadaEntrega "1" o-- "1..*" Pedido
+    HorarioSalidas ..> MergeSort : ordena las horas
     ServicioEntregas --> PlanificadorEntregas
     ServicioEntregas --> GrafoDistribucion
     ServicioEntregas --> IRepositorioSede
@@ -939,8 +948,8 @@ difusión se ignora.
 
 ### 7.3 Entrega paso a paso con Dijkstra
 
-El servidor no guarda el avance del recorrido. El navegador guarda la ubicación y el tiempo acumulado en
-`sessionStorage` y los reenvía en cada paso.
+El servidor no guarda el avance del recorrido. El navegador guarda la ubicación, el tiempo acumulado y la **salida**
+(11:00 o 15:00) en `sessionStorage` y los reenvía en cada paso.
 
 ```mermaid
 sequenceDiagram
@@ -953,8 +962,10 @@ sequenceDiagram
     participant R as IRepositorioSede
     participant ES as SincronizadorEstadisticas
 
-    U->>API: GET /api/entregas/siguiente?desde=X&acumulado=T
-    API->>SE: CalcularSiguienteEntrega(X, T)
+    U->>API: GET /api/entregas/siguiente?desde=X&acumulado=T&salida=S
+    API->>API: ElegirSalida: la indicada (hora configurada) o HorarioSalidas.ProximaSalida(ahora)
+    API->>SE: CalcularSiguienteEntrega(X, T, S)
+    SE->>SE: ObtenerPendientesParaSalida(S): solo pedidos creados antes de S
     SE->>PE: CalcularSiguienteEntrega (sin efectos)
     PE->>PE: agrupar pendientes por destino
     PE->>D: Calcular(grafo, X)
@@ -962,8 +973,8 @@ sequenceDiagram
     PE->>PE: descartar inalcanzables y elegir el destino más cercano
     API-->>U: parada, camino y tiempo del tramo
 
-    U->>API: POST /api/entregas/entregar-siguiente {desde X, tiempoAcumulado T}
-    API->>SE: EjecutarSiguienteEntrega(ahora - T, X, T)
+    U->>API: POST /api/entregas/entregar-siguiente {desde X, tiempoAcumulado T, salida S}
+    API->>SE: EjecutarSiguienteEntrega(S, X, T)
     SE->>PE: CalcularSiguienteEntrega
     SE->>PE: RegistrarParada: MarcarEntregado(tramo, salida + acumulado)
     loop cada pedido de la parada

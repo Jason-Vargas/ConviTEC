@@ -172,6 +172,13 @@
         </div>
         <div class="columna-entregas">
           <div class="tarjeta">
+            <div class="salida-entregas">
+              <p id="proxima-salida" class="proxima-salida">Próxima salida: —</p>
+              <label class="en-linea">Salida de este recorrido
+                <select id="select-salida" aria-describedby="nota-salida"></select>
+              </label>
+              <p id="nota-salida" class="tenue pequeno">Solo entran los pedidos creados antes de la hora de salida; la fecha de entrega es la salida más el tiempo acumulado.</p>
+            </div>
             <div class="indicadores">
               <div><span class="tenue pequeno">Ubicación actual</span><strong id="ubicacion-actual">—</strong></div>
               <div><span class="tenue pequeno">Tiempo acumulado</span><strong id="tiempo-acumulado">0 min</strong></div>

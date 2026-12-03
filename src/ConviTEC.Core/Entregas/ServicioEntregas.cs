@@ -71,17 +71,43 @@ public sealed class ServicioEntregas
     }
 
     /// <summary>
-    /// Próxima parada desde <paramref name="ubicacionActual"/> (por defecto, la sede) sin entregar nada.
+    /// Pedidos pendientes que entran en la salida de <paramref name="salida"/>: solo los creados ANTES de esa hora. Los
+    /// creados después esperan a la siguiente salida. Ordenados por Id, como <see cref="ObtenerPendientes"/>.
     /// </summary>
-    public SiguienteEntrega CalcularSiguienteEntrega(string? ubicacionActual = null, int tiempoAcumuladoPrevio = 0)
+    public Pedido[] ObtenerPendientesParaSalida(DateTime salida)
     {
-        return _planificador.CalcularSiguienteEntrega(ubicacionActual ?? UbicacionSede, ObtenerPendientes(), tiempoAcumuladoPrevio);
+        var incluidos = new ListaEnlazada<Pedido>();
+        foreach (Pedido pedido in ObtenerPendientes())
+        {
+            if (pedido.FechaCreacion < salida)
+            {
+                incluidos.AgregarAlFinal(pedido);
+            }
+        }
+        return incluidos.ToArray();
     }
 
-    /// <summary>Recorrido completo planificado desde la sede, sin entregar nada.</summary>
-    public RecorridoEntregas PlanificarRecorrido()
+    /// <summary>Cuántos pedidos pendientes se crearon a la hora de <paramref name="salida"/> o después (no entran en ella).</summary>
+    public int ContarPendientesPosterioresASalida(DateTime salida) => ObtenerPendientes().Length - ObtenerPendientesParaSalida(salida).Length;
+
+    /// <summary>
+    /// Próxima parada desde <paramref name="ubicacionActual"/> (por defecto, la sede) sin entregar nada. Con
+    /// <paramref name="salida"/> solo se consideran los pedidos creados antes de esa salida; sin ella, todos los pendientes.
+    /// </summary>
+    public SiguienteEntrega CalcularSiguienteEntrega(string? ubicacionActual = null, int tiempoAcumuladoPrevio = 0, DateTime? salida = null)
     {
-        return _planificador.PlanificarRecorrido(UbicacionSede, ObtenerPendientes());
+        Pedido[] pendientes = salida is DateTime hora ? ObtenerPendientesParaSalida(hora) : ObtenerPendientes();
+        return _planificador.CalcularSiguienteEntrega(ubicacionActual ?? UbicacionSede, pendientes, tiempoAcumuladoPrevio);
+    }
+
+    /// <summary>
+    /// Recorrido completo planificado desde la sede, sin entregar nada. Con <paramref name="salida"/> solo entran los pedidos
+    /// creados antes de esa salida.
+    /// </summary>
+    public RecorridoEntregas PlanificarRecorrido(DateTime? salida = null)
+    {
+        Pedido[] pendientes = salida is DateTime hora ? ObtenerPendientesParaSalida(hora) : ObtenerPendientes();
+        return _planificador.PlanificarRecorrido(UbicacionSede, pendientes);
     }
 
     // =====================================================================
@@ -90,8 +116,8 @@ public sealed class ServicioEntregas
 
     /// <summary>
     /// Ejecuta UNA parada: la siguiente desde <paramref name="ubicacionActual"/> (por defecto, la sede).
-    /// <paramref name="fechaSalida"/> es el momento en que salió el repartidor de la sede; la llegada se calcula como
-    /// salida + acumulado. Para continuar el recorrido, pase <see cref="ResultadoEntregas.UbicacionFinal"/> y
+    /// <paramref name="fechaSalida"/> es la hora de la salida programada (11:00, 15:00...); solo entran los pedidos creados
+    /// antes de ella, y la llegada se calcula como salida + acumulado. Para continuar el recorrido, pase <see cref="ResultadoEntregas.UbicacionFinal"/> y
     /// <see cref="ResultadoEntregas.TiempoTotalMinutos"/> en la siguiente llamada.
     /// </summary>
     public ResultadoEntregas EjecutarSiguienteEntrega(DateTime fechaSalida, string? ubicacionActual = null, int tiempoAcumuladoPrevio = 0)
@@ -99,7 +125,7 @@ public sealed class ServicioEntregas
         lock (_candado)
         {
             string desde = ubicacionActual ?? UbicacionSede;
-            SiguienteEntrega siguiente = _planificador.CalcularSiguienteEntrega(desde, ObtenerPendientes(), tiempoAcumuladoPrevio);
+            SiguienteEntrega siguiente = _planificador.CalcularSiguienteEntrega(desde, ObtenerPendientesParaSalida(fechaSalida), tiempoAcumuladoPrevio);
             string desdeCanonico = _grafo.ObtenerNombreCanonico(desde);
             if (!siguiente.HayEntrega)
             {
@@ -113,12 +139,15 @@ public sealed class ServicioEntregas
         }
     }
 
-    /// <summary>Planifica y ejecuta el recorrido completo desde la sede.</summary>
+    /// <summary>
+    /// Planifica y ejecuta el recorrido completo desde la sede para la salida de <paramref name="fechaSalida"/> (solo los
+    /// pedidos creados antes de esa hora).
+    /// </summary>
     public ResultadoEntregas EjecutarRecorridoCompleto(DateTime fechaSalida)
     {
         lock (_candado)
         {
-            RecorridoEntregas recorrido = _planificador.PlanificarRecorrido(UbicacionSede, ObtenerPendientes());
+            RecorridoEntregas recorrido = _planificador.PlanificarRecorrido(UbicacionSede, ObtenerPendientesParaSalida(fechaSalida));
             if (recorrido.EstaVacio)
             {
                 return ResultadoEntregas.SinEntregas(recorrido.UbicacionInicial, recorrido.ObtenerNoEntregables());

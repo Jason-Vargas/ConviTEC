@@ -29,6 +29,7 @@ reparten por una red vial modelada como grafo. Los diagramas completos están en
 | RF-10 | Un pedido a un destino inalcanzable se rechaza y se explica qué puede alcanzar la sede. |
 | RF-11 | La red es un grafo con matriz de adyacencia y las rutas más cortas se calculan con Dijkstra propio. |
 | RF-12 | Las entregas se planifican hacia el destino más cercano, paso a paso o como recorrido completo. |
+| RF-20 | Cada sede tiene dos salidas diarias (11:00 y 15:00, configurables). Un recorrido corresponde a una salida, solo incluye los pedidos creados antes de esa hora y la fecha de entrega es la hora de salida más los minutos acumulados. |
 | RF-13 | Se consultan el historial de pedidos y los pedidos pendientes. |
 | RF-14 | Cada entrega genera una venta y se consulta el historial de ventas. |
 | RF-15 | Se calculan los ingresos por producto y el producto estrella (con empates). |
@@ -298,6 +299,7 @@ Decisiones principales:
 | RF-10 | `ServicioPedidosTests.DestinoInalcanzable_SeRechazaExplicandoLaComponenteYSinReservas`, `ServicioPedidosTests.DesdeLiberia_SoloSePuedeEntregarEnSuComponente`, `ServicioPedidosTests.DesdeLiberia_ConDestinoLimon_SigueRechazadoPorDestinoInalcanzable_AunqueHayaStock`; PM-04 | Aprobado |
 | RF-11 | `GrafoDistribucionTests.MatrizDeAdyacencia_EsSimetricaConDiagonalCeroYSinAristaDondeNoHayRuta`, `DijkstraTests.SanJoseALimon_Son180MinutosViaCartagoParaisoTurrialba`, `DijkstraTests.TodosLosPares_CoincidenConFloydWarshall` | Aprobado |
 | RF-12 | `PlanificadorEntregasTests.Greedy_EligeSiempreElDestinoMasCercanoYRecalculaDesdeAhi`, `PlanificadorEntregasTests.PasoAPaso_RepetidoHastaTerminar_CoincideConElRecorridoCompleto`, `ApiSedeTests.Entregas_PasoAPaso_ContinuaDesdeDondeQuedo`; PM-09 | Aprobado |
+| RF-20 | `HorarioSalidasTests.AntesDeLas11_LaProximaEsLaDeLas11DeHoy`, `HorarioSalidasTests.EntreLas11YLas15_LaProximaEsLaDeLas15DeHoy`, `HorarioSalidasTests.DespuesDeLas15_LaProximaEsLaDeLas11DelDiaSiguiente`, `ServicioEntregasTests.PedidoCreadoDespuesDeLaSalida_NoEntraYEntraEnLaSiguiente`, `ServicioEntregasTests.PasoAPaso_ConSalidaProgramada_LasFechasDeEntregaSonSalidaMasAcumulado`, `ApiSedeTests.Entregas_ConSalidaElegida_LaFechaDeEntregaEsSalidaMasAcumulado`, `ApiSedeTests.Entregas_SalidaQueNoEsUnaHoraProgramada_400ListandoLasValidas` | Aprobado |
 | RF-13 | `ServicioEstadisticasTests.HistorialPedidos_FiltradoPorEstado`, `ServicioEstadisticasTests.Pendientes_SoloPendienteEntrega_LosMasAntiguosPrimero`, `ApiSedeTests.Pedidos_HistorialOrdenablePorFecha` | Aprobado |
 | RF-14 | `ServicioEntregasTests.RecorridoCompleto_EntregaTodoAgrupandoDestinosYPersiste`, `ServicioEstadisticasTests.HistorialVentas_PorDefectoLasMasRecientesPrimero_YAscendenteSiSePide` | Aprobado |
 | RF-15 | `ServicioEstadisticasTests.ProductoEstrella_GanaPorIngresosNoPorUnidades`, `ServicioEstadisticasTests.ProductoEstrella_Empate_DevuelveTodosLosEmpatadosPorCodigo`, `ServicioEstadisticasTests.IngresosPorProducto_DeMayorAMenor_EmpateDesempatadoPorCodigo` | Aprobado |

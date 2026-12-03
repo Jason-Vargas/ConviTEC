@@ -207,6 +207,14 @@ Orquestan todo; la API (Web) solo debe llamar a estos servicios.
   los PendienteEntrega (idempotente).
 - `ServicioEntregas`: pendientes propios; `CalcularSiguienteEntrega` y `PlanificarRecorrido` (sin efectos);
   `EjecutarSiguienteEntrega` (paso a paso: se pasa la ubicación y el acumulado anteriores) y `EjecutarRecorridoCompleto`.
+  **Salidas diarias** (`HorarioSalidas`, `Core.Entregas`): el enunciado fija dos salidas por día (11:00 a. m. y 3:00 p. m.)
+  desde la sede donde se registraron los pedidos. Las horas NO están en el código: `ConviTEC:SalidasDiarias`
+  (["11:00","15:00"] en appsettings.json), validadas al arrancar (HH:mm, sin repetidas, al menos una). Cada recorrido
+  corresponde a UNA salida: `ProximaSalida(ahora)` por defecto (después de las 15:00 → 11:00 del día siguiente; una hora
+  exacta cuenta como próxima) o la que elija el usuario (debe ser una hora configurada, de hoy a 7 días). Solo entran los
+  pedidos PendienteEntrega creados ESTRICTAMENTE antes de la hora de la salida (`ObtenerPendientesParaSalida`); los demás
+  esperan a la siguiente. FechaEntrega = hora de salida + minutos acumulados hasta la parada (también en el paso a paso:
+  el cliente reenvía la salida que le devolvió el primer paso, así no cambia a mitad del recorrido).
   Al entregar: Entregado + FechaEntrega + TiempoTraslado (tramo) y una `Venta` en la sede receptora (líneas partidas
   combinadas). Guarda el pedido y luego la venta; `RegistrarVentasFaltantes` (al arrancar) completa las que falten.
 - `ServicioEstadisticas` (`Core.Estadisticas`, solo lectura, solo `IRepositorioSede`): historial de ventas e historial
@@ -232,9 +240,10 @@ Orquestan todo; la API (Web) solo debe llamar a estos servicios.
   reportar en español). JSON camelCase, enums como texto.
 - Rutas: `GET /api/sede` (alias `/api/salud`), `/api/grafo`, `/api/inventario/local`, `POST /api/inventario/agregar`
   (producto conocido → suma unidades; desconocido → exige nombre, categoría y precio), `/api/catalogo/global`,
-  `POST /api/pedidos`, `GET /api/pedidos?estado=&orden=asc|desc`, `/api/pedidos/pendientes`, `/api/entregas/siguiente?desde=&acumulado=`,
-  `/api/entregas/plan`, `POST /api/entregas/entregar-siguiente` (cuerpo opcional `{desde, tiempoAcumulado}`),
-  `POST /api/entregas/recorrido-completo`, `/api/ventas?orden=`, `/api/estadisticas/producto-estrella`,
+  `POST /api/pedidos`, `GET /api/pedidos?estado=&orden=asc|desc`, `/api/pedidos/pendientes`, `/api/entregas/siguiente?desde=&acumulado=&salida=`,
+  `/api/entregas/plan?salida=`, `/api/entregas/salidas` (horas configuradas, próxima y siguientes), `POST /api/entregas/entregar-siguiente`
+  (cuerpo opcional `{desde, tiempoAcumulado, salida}`), `POST /api/entregas/recorrido-completo` (cuerpo opcional `{salida}`;
+  `salida` = "2026-12-03T11:00"; sin ella, la próxima; las respuestas incluyen la `salida` usada), `/api/ventas?orden=`, `/api/estadisticas/producto-estrella`,
   `/api/estadisticas/ingresos-por-producto`, `/api/estadisticas/peores-pedidos?n=5`; globales (toda la cadena, cada
   respuesta con `cobertura[]` y `notaCobertura`, p. ej. "Sin datos de: LIB"): `/api/estadisticas/global/producto-estrella`,
   `/api/estadisticas/global/ingresos-por-producto` y `/api/estadisticas/global/peores-pedidos?n=5`.
@@ -264,6 +273,8 @@ disponibles). Atajos de línea de comandos (`Web/Configuracion/ArgumentosSede`):
 - `CodigoSede`: código de la sede que ejecuta esta instancia (debe existir en `grafo.json`).
 - `DirectorioDatos`: carpeta raíz de datos; la sede usa `{DirectorioDatos}/{SEDE}/` y la semilla `{DirectorioDatos}/seed/`.
 - `PuertoHttp` (opcional): escucha en `http://0.0.0.0:{puerto}`. `PlazoRespuestaSegundos`: espera de reservas (5).
+- `SalidasDiarias`: horas de salida de los vehículos (HH:mm), p. ej. `["11:00", "15:00"]`. Para sobrescribirlas con variables de entorno
+  indicar la lista completa por posición (`ConviTEC__SalidasDiarias__0=09:00`, `ConviTEC__SalidasDiarias__1=14:00`).
 - `RabbitMQ`: `Host`, `Puerto`, `Usuario`, `Clave`, `VirtualHost`, `ExchangeDirecto`, `ExchangeDifusion`, `SegundosEntreReintentos`.
 
 `launchSettings.json` trae un perfil por sede: Liberia (5101), Alajuela (5102), SanJose (5103), Limon (5104).
