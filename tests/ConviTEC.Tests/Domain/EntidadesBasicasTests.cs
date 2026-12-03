@@ -73,6 +73,44 @@ public class SedeTests
     {
         Assert.ThrowsAny<ArgumentException>(() => new Sede(codigo, nombre, nodo));
     }
+
+    [Fact]
+    public void UbicacionYCoordenadas_SonOpcionales()
+    {
+        var sinDatos = new Sede("SJO", "San José", "San José");
+        var conDatos = new Sede("SJO", "San José", "San José", "  San José, San José ", 9.9281, -84.0907);
+
+        Assert.Null(sinDatos.Ubicacion);
+        Assert.Null(sinDatos.Latitud);
+        Assert.Null(sinDatos.Longitud);
+        Assert.Equal("San José, San José", conDatos.Ubicacion);
+        Assert.Equal(9.9281, conDatos.Latitud);
+        Assert.Equal(-84.0907, conDatos.Longitud);
+        Assert.Null(new Sede("SJO", "San José", "San José", "   ").Ubicacion);   // Texto vacío = sin ubicación.
+    }
+
+    [Theory]
+    [InlineData(91.0, 0.0)]
+    [InlineData(-90.5, 0.0)]
+    [InlineData(0.0, 180.1)]
+    [InlineData(0.0, -181.0)]
+    [InlineData(double.NaN, 0.0)]
+    [InlineData(0.0, double.PositiveInfinity)]
+    public void CoordenadasFueraDeRango_Lanzan(double latitud, double longitud)
+    {
+        Assert.Throws<ArgumentException>(() => new Sede("SJO", "San José", "San José", null, latitud, longitud));
+        Assert.NotNull(Sede.ValidarCoordenadas(latitud, longitud));
+    }
+
+    [Fact]
+    public void UnaSolaCoordenada_LanzaPeroLosExtremosValidosPasan()
+    {
+        Assert.Throws<ArgumentException>(() => new Sede("SJO", "San José", "San José", null, 9.9, null));
+        Assert.Throws<ArgumentException>(() => new Sede("SJO", "San José", "San José", null, null, -84.0));
+        Assert.Null(Sede.ValidarCoordenadas(null, null));
+        Assert.Null(Sede.ValidarCoordenadas(90, 180));
+        Assert.Null(Sede.ValidarCoordenadas(-90, -180));
+    }
 }
 
 public class ItemInventarioTests

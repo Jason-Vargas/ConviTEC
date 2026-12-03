@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using ConviTEC.Core.Entregas;
@@ -16,14 +17,17 @@ namespace ConviTEC.Web.Api.Endpoints;
 /// <summary>
 /// Entregas con el planificador voraz:
 /// <list type="bullet">
-/// <item>GET /api/entregas/siguiente?desde=&amp;acumulado= y GET /api/entregas/plan: consultas sin efectos.</item>
+/// <item>GET /api/entregas/salidas: las salidas diarias configuradas (11:00 y 15:00 por defecto) y las próximas.</item>
+/// <item>GET /api/entregas/siguiente?desde=&amp;acumulado=&amp;salida= y GET /api/entregas/plan?salida=: consultas sin efectos.</item>
 /// <item>POST /api/entregas/entregar-siguiente (paso a paso) y POST /api/entregas/recorrido-completo.</item>
 /// </list>
-/// El servidor no guarda en qué punto va el recorrido: el cliente envía la ubicación y los minutos acumulados que le
-/// devolvió el paso anterior (<see cref="ResultadoEntregasDto.UbicacionFinal"/> y <see cref="ResultadoEntregasDto.TiempoTotalMinutos"/>).
+/// El servidor no guarda en qué punto va el recorrido: el cliente envía la ubicación, los minutos acumulados y la salida
+/// que le devolvió el paso anterior (<see cref="ResultadoEntregasDto.UbicacionFinal"/>,
+/// <see cref="ResultadoEntregasDto.TiempoTotalMinutos"/> y <see cref="ResultadoEntregasDto.Salida"/>).
 /// <para>
-/// Fechas de entrega: la salida se toma como "ahora − minutos acumulados", así la llegada a cada parada es
-/// ahora + tramo. Nunca queda antes de la creación del pedido aunque entre un paso y otro pase mucho tiempo real.
+/// Cada recorrido corresponde a UNA salida: la que se elija (<c>salida=2026-12-03T11:00</c>) o, por omisión, la próxima
+/// a partir de ahora (después de las 15:00, la de las 11:00 del día siguiente). Solo entran los pedidos PendienteEntrega
+/// creados antes de la hora de esa salida, y FechaEntrega = hora de salida + minutos acumulados hasta la parada.
 /// </para>
 /// </summary>
 public static class EndpointsEntregas
@@ -31,28 +35,45 @@ public static class EndpointsEntregas
     /// <summary>Tope de minutos acumulados que se acepta (una semana); evita desbordes con valores absurdos.</summary>
     private const int MaximoAcumulado = 7 * 24 * 60;
 
+    /// <summary>Cuántas salidas futuras se ofrecen para elegir (tres días).</summary>
+    private const int DiasOfrecidos = 3;
+
+    /// <summary>Las salidas elegibles llegan hasta una semana adelante.</summary>
+    private const int DiasMaximosAdelante = 7;
+
     public static void Mapear(IEndpointRouteBuilder rutas)
     {
-        rutas.MapGet("/api/entregas/siguiente", (string? desde, string? acumulado, ServicioEntregas entregas,
-            GrafoDistribucion red, ServicioInventario inventario) =>
+        rutas.MapGet("/api/entregas/salidas", (HorarioSalidas horario) =>
+        {
+            DateTime ahora = DateTime.Now;
+            return Results.Ok(new SalidasDto(horario.ObtenerTextos(), horario.ProximaSalida(ahora),
+                horario.ProximasSalidas(ahora, horario.CantidadPorDia * DiasOfrecidos)));
+        });
+
+        rutas.MapGet("/api/entregas/siguiente", (string? desde, string? acumulado, string? salida, ServicioEntregas entregas,
+            GrafoDistribucion red, ServicioInventario inventario, HorarioSalidas horario) =>
         {
             string origen = ValidarUbicacion(desde, red, entregas.UbicacionSede);
             int previo = LectorParametros.Entero(acumulado, "acumulado", 0, 0, MaximoAcumulado);
-            SiguienteEntrega siguiente = entregas.CalcularSiguienteEntrega(origen, previo);
+            DateTime hora = ElegirSalida(salida, horario);
+            SiguienteEntrega siguiente = entregas.CalcularSiguienteEntrega(origen, previo, hora);
             ParadaDto? parada = siguiente.Parada is null ? null : MapeadorDtos.Parada(siguiente.Parada, Nombres(inventario));
             return Results.Ok(new SiguienteEntregaDto(siguiente.Estado.ToString(), origen, previo, parada,
-                MapeadorDtos.NoEntregables(siguiente.ObtenerNoEntregables()), MensajeSiguiente(siguiente, origen)));
+                MapeadorDtos.NoEntregables(siguiente.ObtenerNoEntregables()), MensajeSiguiente(siguiente, origen), hora,
+                entregas.ContarPendientesPosterioresASalida(hora)));
         });
 
-        rutas.MapGet("/api/entregas/plan", (ServicioEntregas entregas, ServicioInventario inventario) =>
+        rutas.MapGet("/api/entregas/plan", (string? salida, ServicioEntregas entregas, ServicioInventario inventario, HorarioSalidas horario) =>
         {
-            RecorridoEntregas plan = entregas.PlanificarRecorrido();
+            DateTime hora = ElegirSalida(salida, horario);
+            RecorridoEntregas plan = entregas.PlanificarRecorrido(hora);
             return Results.Ok(new PlanRecorridoDto(plan.UbicacionInicial, plan.UbicacionFinal, plan.TiempoTotalMinutos,
-                MapeadorDtos.Paradas(plan.ObtenerParadas(), Nombres(inventario)), MapeadorDtos.NoEntregables(plan.ObtenerNoEntregables())));
+                MapeadorDtos.Paradas(plan.ObtenerParadas(), Nombres(inventario)), MapeadorDtos.NoEntregables(plan.ObtenerNoEntregables()),
+                hora, entregas.ContarPendientesPosterioresASalida(hora)));
         });
 
         rutas.MapPost("/api/entregas/entregar-siguiente", async (HttpRequest peticion, ServicioEntregas entregas,
-            GrafoDistribucion red, ServicioInventario inventario, SincronizadorEstadisticas estadisticas,
+            GrafoDistribucion red, ServicioInventario inventario, SincronizadorEstadisticas estadisticas, HorarioSalidas horario,
             CancellationToken cancelacion) =>
         {
             SolicitudEntregaDto? solicitud = await LeerCuerpoOpcionalAsync(peticion, cancelacion);
@@ -63,18 +84,52 @@ public static class EndpointsEntregas
                 throw new SolicitudInvalidaException($"tiempoAcumulado debe estar entre 0 y {MaximoAcumulado} minutos (se recibió {previo}).");
             }
 
-            ResultadoEntregas resultado = entregas.EjecutarSiguienteEntrega(DateTime.Now.AddMinutes(-previo), origen, previo);
+            DateTime hora = ElegirSalida(solicitud?.Salida, horario);
+            ResultadoEntregas resultado = entregas.EjecutarSiguienteEntrega(hora, origen, previo);
             await PublicarEstadisticasSiHuboVentasAsync(resultado, estadisticas);
-            return Results.Ok(Resultado(resultado, inventario, recorridoCompleto: false));
+            return Results.Ok(Resultado(resultado, inventario, hora, recorridoCompleto: false));
         });
 
-        rutas.MapPost("/api/entregas/recorrido-completo", async (ServicioEntregas entregas, ServicioInventario inventario,
-            SincronizadorEstadisticas estadisticas) =>
+        rutas.MapPost("/api/entregas/recorrido-completo", async (HttpRequest peticion, ServicioEntregas entregas,
+            ServicioInventario inventario, SincronizadorEstadisticas estadisticas, HorarioSalidas horario,
+            CancellationToken cancelacion) =>
         {
-            ResultadoEntregas resultado = entregas.EjecutarRecorridoCompleto(DateTime.Now);
+            SolicitudEntregaDto? solicitud = await LeerCuerpoOpcionalAsync(peticion, cancelacion);
+            DateTime hora = ElegirSalida(solicitud?.Salida, horario);
+            ResultadoEntregas resultado = entregas.EjecutarRecorridoCompleto(hora);
             await PublicarEstadisticasSiHuboVentasAsync(resultado, estadisticas);
-            return Results.Ok(Resultado(resultado, inventario, recorridoCompleto: true));
+            return Results.Ok(Resultado(resultado, inventario, hora, recorridoCompleto: true));
         });
+    }
+
+    /// <summary>
+    /// Salida pedida por el usuario o, si no indicó ninguna, la próxima a partir de ahora. Una salida elegida debe ser
+    /// una de las horas configuradas, desde hoy hasta dentro de una semana.
+    /// </summary>
+    internal static DateTime ElegirSalida(string? texto, HorarioSalidas horario) => ElegirSalida(texto, horario, DateTime.Now);
+
+    internal static DateTime ElegirSalida(string? texto, HorarioSalidas horario, DateTime ahora)
+    {
+        if (string.IsNullOrWhiteSpace(texto))
+        {
+            return horario.ProximaSalida(ahora);
+        }
+
+        if (!DateTime.TryParse(texto.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime salida))
+        {
+            throw new SolicitudInvalidaException($"La salida '{texto.Trim()}' no es una fecha y hora válida (use p. ej. 2026-12-03T11:00).");
+        }
+        if (!horario.EsSalidaProgramada(salida))
+        {
+            throw new SolicitudInvalidaException(
+                $"La salida {salida:yyyy-MM-dd HH:mm} no es una salida programada. Las salidas diarias son: {string.Join(", ", horario.ObtenerTextos())}.");
+        }
+        if (salida < ahora.Date || salida >= ahora.Date.AddDays(DiasMaximosAdelante + 1))
+        {
+            throw new SolicitudInvalidaException(
+                $"La salida {salida:yyyy-MM-dd HH:mm} está fuera de rango: debe ser de hoy hasta dentro de {DiasMaximosAdelante} días.");
+        }
+        return salida;
     }
 
     /// <summary>
@@ -117,7 +172,7 @@ public static class EndpointsEntregas
         return red.ObtenerNombreCanonico(desde);
     }
 
-    private static ResultadoEntregasDto Resultado(ResultadoEntregas resultado, ServicioInventario inventario, bool recorridoCompleto)
+    private static ResultadoEntregasDto Resultado(ResultadoEntregas resultado, ServicioInventario inventario, DateTime salida, bool recorridoCompleto)
     {
         ParadaEntrega[] paradas = resultado.ObtenerParadas();
         int pedidos = 0;
@@ -131,7 +186,7 @@ public static class EndpointsEntregas
         {
             mensaje = resultado.ObtenerNoEntregables().Length > 0
                 ? $"Hay pedidos pendientes, pero ninguno es alcanzable desde {resultado.UbicacionInicial}."
-                : "No hay pedidos pendientes de entrega.";
+                : $"No hay pedidos pendientes para la salida de las {salida:HH:mm} del {salida:dd/MM}.";
         }
         else if (!recorridoCompleto)
         {
@@ -145,7 +200,7 @@ public static class EndpointsEntregas
 
         return new ResultadoEntregasDto(resultado.HuboEntregas, mensaje, resultado.UbicacionInicial, resultado.UbicacionFinal,
             resultado.TiempoTotalMinutos, MapeadorDtos.Paradas(paradas, Nombres(inventario)),
-            MapeadorDtos.Ventas(resultado.ObtenerVentas()), MapeadorDtos.NoEntregables(resultado.ObtenerNoEntregables()));
+            MapeadorDtos.Ventas(resultado.ObtenerVentas()), MapeadorDtos.NoEntregables(resultado.ObtenerNoEntregables()), salida);
     }
 
     private static string MensajeSiguiente(SiguienteEntrega siguiente, string origen) => siguiente.Estado switch

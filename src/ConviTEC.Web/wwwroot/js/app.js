@@ -75,7 +75,7 @@ const estado = {
 const vistaGrafo = new VistaGrafo($("#svg-grafo"));
 
 // Recorrido paso a paso: el servidor no guarda en qué punto va; lo recuerda el navegador.
-const recorridoInicial = () => ({ ubicacion: null, acumulado: 0, recorridos: [], paradas: [], bitacora: [], planificado: [] });
+const recorridoInicial = () => ({ ubicacion: null, acumulado: 0, recorridos: [], paradas: [], bitacora: [], planificado: [], salida: null });
 let recorrido = leerSesion("convitec.recorrido", recorridoInicial());
 const guardarRecorrido = () => guardarSesion("convitec.recorrido", recorrido);
 
@@ -85,13 +85,21 @@ async function cargarSede() {
     const sede = await obtener("/api/sede");
     estado.sede = sede;
     $("#nombre-sede").textContent = `${sede.nombre} (${sede.codigo})`;
-    $("#detalle-sede").textContent = `· nodo ${sede.nodo}`;
+    const coordenadas = sede.latitud != null && sede.longitud != null
+      ? ` (${sede.latitud.toFixed(4)}, ${sede.longitud.toFixed(4)})` : "";
+    $("#detalle-sede").textContent = `· ${sede.ubicacion ?? `nodo ${sede.nodo}`}${coordenadas}`;
+    $("#detalle-sede").title = `Nodo del grafo: ${sede.nodo}`;
     document.title = `ConviTEC · ${sede.nombre}`;
 
     const rabbit = $("#estado-rabbit");
     rabbit.className = `pastilla ${sede.rabbitMqConectado ? "ok" : "mal"}`;
     rabbit.textContent = sede.rabbitMqConectado ? "RabbitMQ conectado" : "Sin conexión con RabbitMQ";
     rabbit.title = `Broker: ${sede.servidorRabbitMq}`;
+    if (sede.otraInstanciaConectada) {
+      rabbit.className = "pastilla mal";
+      rabbit.textContent = "Otra instancia de esta sede está conectada";
+      rabbit.title = "Dos procesos usan el mismo código de sede: RabbitMQ reparte los mensajes entre ambos y esta sede no los recibe todos. Cierre la otra instancia.";
+    }
 
     const otras = sede.sedes.filter(s => !s.esLocal);
     const conDatos = otras.filter(s => s.tieneDatos).length;
@@ -427,12 +435,39 @@ async function cargarPedidos() {
 }
 
 // ----------------------------------------------------------------------------- entregas
+/** "2026-12-03T11:00:00" → "2026-12-03T11:00" (formato que acepta la API en ?salida= y en el cuerpo). */
+const textoSalida = iso => String(iso).slice(0, 16);
+const etiquetaSalida = iso => new Date(iso).toLocaleString("es-CR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/**
+ * Llena el selector con las salidas programadas (11:00 y 15:00 por defecto). Mientras hay un recorrido en curso la
+ * salida queda fija: todas sus paradas deben pertenecer a la misma salida.
+ */
+async function cargarSalidas() {
+  const salidas = await obtener("/api/entregas/salidas");
+  const proxima = textoSalida(salidas.proxima);
+  const enCurso = recorrido.paradas.length > 0 && recorrido.salida;
+  const elegida = recorrido.salida ?? proxima;
+
+  const opciones = salidas.disponibles.map(s => textoSalida(s));
+  if (!opciones.includes(elegida)) opciones.unshift(elegida);   // Una salida ya iniciada puede haber dejado de ser "próxima".
+  const select = $("#select-salida");
+  select.innerHTML = opciones.map(valor =>
+    `<option value="${esc(valor)}">${esc(etiquetaSalida(valor))}${valor === proxima ? " (próxima)" : ""}</option>`).join("");
+  select.value = elegida;
+  select.disabled = Boolean(enCurso);
+  select.title = enCurso ? "Hay un recorrido en curso: use «Volver a la sede» para cambiar de salida." : "";
+  $("#proxima-salida").textContent = `Próxima salida: ${etiquetaSalida(salidas.proxima)} (salidas diarias: ${salidas.horas.join(" y ")})`;
+  return textoSalida(elegida);
+}
+
 async function cargarEntregas() {
   try {
     const grafo = await asegurarGrafo();
     if (!recorrido.ubicacion) recorrido.ubicacion = grafo.nodoLocal;
+    const salida = await cargarSalidas();
 
-    const consulta = new URLSearchParams({ desde: recorrido.ubicacion, acumulado: String(recorrido.acumulado) });
+    const consulta = new URLSearchParams({ desde: recorrido.ubicacion, acumulado: String(recorrido.acumulado), salida });
     const [pendientes, siguiente] = await Promise.all([
       obtener("/api/pedidos/pendientes"),
       obtener(`/api/entregas/siguiente?${consulta}`),
@@ -452,6 +487,9 @@ async function cargarEntregas() {
       ? ` (${siguiente.noEntregables.length} pedido(s) no se pueden entregar desde aquí: ${siguiente.noEntregables.map(n => `${n.idPedido} → ${n.destino}`).join(", ")})`
       : "";
     texto.textContent += noEntregables;
+    if (siguiente.pendientesPosteriores > 0) {
+      texto.textContent += ` ${siguiente.pendientesPosteriores} pedido(s) se crearon después de esta salida y esperan a la siguiente.`;
+    }
 
     const previstas = recorrido.planificado.length ? recorrido.planificado : siguiente.parada ? [siguiente.parada.camino] : [];
     vistaGrafo.dibujar({
@@ -480,8 +518,9 @@ function registrarParadas(resultado) {
     recorrido.paradas.push({ destino: parada.destino, numero: recorrido.paradas.length + 1 });
     const pedidos = parada.pedidos.map(p => esc(p.id)).join(", ");
     recorrido.bitacora.push(`<strong>${esc(parada.destino)}</strong>: ${esc(parada.camino.join(" → "))} · tramo ${minutos(parada.tiempoTramoMinutos)}, ` +
-      `acumulado ${minutos(parada.tiempoAcumuladoMinutos)} · ${pedidos}`);
+      `acumulado ${minutos(parada.tiempoAcumuladoMinutos)}, llegada ${esc(fechaHora(parada.pedidos[0]?.fechaEntrega))} · ${pedidos}`);
   }
+  recorrido.salida = textoSalida(resultado.salida);
   recorrido.ubicacion = resultado.ubicacionFinal;
   recorrido.acumulado = resultado.tiempoTotalMinutos;
   recorrido.planificado = [];
@@ -492,7 +531,7 @@ async function ejecutarSiguienteEntrega(boton) {
   const mensaje = $("#mensaje-entregas");
   await conBoton(boton, async () => {
     try {
-      const resultado = await enviar("/api/entregas/entregar-siguiente", { desde: recorrido.ubicacion, tiempoAcumulado: recorrido.acumulado });
+      const resultado = await enviar("/api/entregas/entregar-siguiente", { desde: recorrido.ubicacion, tiempoAcumulado: recorrido.acumulado, salida: $("#select-salida").value });
       if (resultado.huboEntregas) {
         registrarParadas(resultado);
         const ventas = resultado.ventas.reduce((suma, v) => suma + v.monto, 0);
@@ -511,11 +550,12 @@ async function ejecutarRecorridoCompleto(boton) {
   const mensaje = $("#mensaje-entregas");
   await conBoton(boton, async () => {
     try {
-      const resultado = await enviar("/api/entregas/recorrido-completo");
+      const resultado = await enviar("/api/entregas/recorrido-completo", { salida: $("#select-salida").value });
       if (resultado.huboEntregas) {
         // El recorrido completo siempre sale de la sede: la bitácora empieza de nuevo.
         recorrido = recorridoInicial();
         registrarParadas(resultado);
+        recorrido.salida = null;   // Terminó esa salida: lo siguiente parte de la próxima.
         mostrarMensaje(mensaje, "ok", `${resultado.mensaje} Tiempo total: ${minutos(resultado.tiempoTotalMinutos)}.`);
       } else {
         mostrarMensaje(mensaje, "info", resultado.mensaje);
@@ -531,14 +571,14 @@ async function verPlan(boton) {
   const mensaje = $("#mensaje-entregas");
   await conBoton(boton, async () => {
     try {
-      const plan = await obtener("/api/entregas/plan");
+      const plan = await obtener(`/api/entregas/plan?salida=${encodeURIComponent($("#select-salida").value)}`);
       if (!plan.paradas.length) {
         mostrarMensaje(mensaje, "info", "No hay entregas que planificar desde la sede.");
         return;
       }
       recorrido.planificado = plan.paradas.map(p => p.camino);
       guardarRecorrido();
-      mostrarMensaje(mensaje, "info", `Plan desde ${plan.ubicacionInicial} (punteado en el mapa): ${plan.paradas.length} parada(s), ${minutos(plan.tiempoTotalMinutos)} en total.`,
+      mostrarMensaje(mensaje, "info", `Plan para la salida de ${etiquetaSalida(plan.salida)}, desde ${plan.ubicacionInicial} (punteado en el mapa): ${plan.paradas.length} parada(s), ${minutos(plan.tiempoTotalMinutos)} en total.`,
         plan.paradas.map(p => `${p.numero}. ${p.destino} — tramo ${p.tiempoTramoMinutos} min, acumulado ${p.tiempoAcumuladoMinutos} min (${p.pedidos.length} pedido(s))`));
       await cargarEntregas();
     } catch (error) {
@@ -669,6 +709,12 @@ function conectarEventos() {
     estado.vistaPedidos = boton.dataset.vistaPedidos;
     cargarPedidos();
   }));
+  $("#select-salida").addEventListener("change", () => {
+    recorrido.salida = $("#select-salida").value;
+    recorrido.planificado = [];
+    guardarRecorrido();
+    cargarEntregas();
+  });
   $("#filtro-estado").addEventListener("change", cargarPedidos);
   $("#orden-pedidos").addEventListener("change", cargarPedidos);
   $$("[data-alcance-estadisticas]").forEach(boton => boton.addEventListener("click", () => {

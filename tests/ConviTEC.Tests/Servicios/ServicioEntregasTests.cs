@@ -1,7 +1,9 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using ConviTEC.Core.Entregas;
 using ConviTEC.Core.Pedidos;
+using ConviTEC.Core.Persistencia;
 using ConviTEC.Domain.Pedidos;
 using ConviTEC.Domain.Ventas;
 using ConviTEC.Tests.Mensajeria;
@@ -160,9 +162,110 @@ public sealed class ServicioEntregasTests : IAsyncLifetime
     {
         Pedido pedido = await Registrar("Heredia");
 
-        Assert.Throws<ArgumentException>(() => _sjo.Entregas.EjecutarRecorridoCompleto(DateTime.Now.AddDays(-1)));
+        // El pedido se creó después de esa salida: no entra y espera a la siguiente.
+        ResultadoEntregas resultado = _sjo.Entregas.EjecutarRecorridoCompleto(DateTime.Now.AddDays(-1));
+
+        Assert.False(resultado.HuboEntregas);
         Assert.Equal(EstadoPedido.PendienteEntrega, pedido.Estado);
         Assert.Empty(_sjo.Repositorio.ObtenerVentas());
+    }
+
+    // ---------------- Salidas diarias: solo entran los pedidos creados ANTES de la hora de la salida ----------------
+
+    [Fact]
+    public async Task PedidoCreadoDespuesDeLaSalida_NoEntraYEntraEnLaSiguiente()
+    {
+        Pedido antes = await Registrar("Heredia");
+        await Task.Delay(30);   // Garantiza que el segundo pedido se cree después.
+        Pedido despues = await Registrar("Cartago");
+
+        // Salida intermedia: justo entre ambas creaciones. El segundo pedido es posterior y no entra.
+        DateTime corte = antes.FechaCreacion + (despues.FechaCreacion - antes.FechaCreacion) / 2;
+        DateTime salidaSiguiente = despues.FechaCreacion.AddMinutes(5);
+        Assert.Equal(new[] { antes.Id }, IdsDe(_sjo.Entregas.ObtenerPendientesParaSalida(corte)));
+        Assert.Equal(1, _sjo.Entregas.ContarPendientesPosterioresASalida(corte));
+        Assert.Equal(new[] { antes.Id, despues.Id }, IdsDe(_sjo.Entregas.ObtenerPendientesParaSalida(salidaSiguiente)));
+
+        ResultadoEntregas primera = _sjo.Entregas.EjecutarRecorridoCompleto(corte);
+        Assert.Equal(EstadoPedido.Entregado, antes.Estado);
+        Assert.Equal(EstadoPedido.PendienteEntrega, despues.Estado);   // Espera a la siguiente salida.
+        Assert.Equal(corte.AddMinutes(20), antes.FechaEntrega);        // Salida + 20 min (San José → Heredia).
+        Assert.Single(primera.ObtenerVentas());
+
+        ResultadoEntregas segunda = _sjo.Entregas.EjecutarRecorridoCompleto(salidaSiguiente);
+        Assert.Equal(EstadoPedido.Entregado, despues.Estado);
+        Assert.Equal(salidaSiguiente.AddMinutes(45), despues.FechaEntrega); // San José → Cartago 45 min.
+        Assert.Single(segunda.ObtenerVentas());
+    }
+
+    [Fact]
+    public async Task PedidoCreadoExactamenteALaHoraDeSalida_NoEntra()
+    {
+        Pedido pedido = await Registrar("Heredia");
+
+        Assert.Empty(_sjo.Entregas.ObtenerPendientesParaSalida(pedido.FechaCreacion));   // "Antes de" es estricto.
+        Assert.Single(_sjo.Entregas.ObtenerPendientesParaSalida(pedido.FechaCreacion.AddTicks(1)));
+    }
+
+    [Fact]
+    public async Task PasoAPaso_ConSalidaProgramada_LasFechasDeEntregaSonSalidaMasAcumulado()
+    {
+        Pedido heredia = await Registrar("Heredia");
+        Pedido limon = await Registrar("Limón");
+        DateTime salida = DateTime.Today.AddDays(1).AddHours(11);   // 11:00 de mañana.
+
+        ResultadoEntregas primera = _sjo.Entregas.EjecutarSiguienteEntrega(salida);
+        ResultadoEntregas segunda = _sjo.Entregas.EjecutarSiguienteEntrega(salida, primera.UbicacionFinal, primera.TiempoTotalMinutos);
+
+        Assert.Equal(salida.AddMinutes(20), heredia.FechaEntrega);        // 11:20.
+        Assert.Equal(salida.AddMinutes(220), limon.FechaEntrega);         // 11:00 + 20 + 200 = 14:40.
+        Assert.Equal(20, heredia.TiempoTrasladoMinutos);
+        Assert.Equal(200, limon.TiempoTrasladoMinutos);                   // Tramo, no acumulado.
+        Assert.Equal(220, segunda.TiempoTotalMinutos);
+    }
+
+    private static string[] IdsDe(Pedido[] pedidos)
+    {
+        var ids = new string[pedidos.Length];
+        for (int i = 0; i < pedidos.Length; i++)
+        {
+            ids[i] = pedidos[i].Id;
+        }
+        return ids;
+    }
+
+    [Fact]
+    public async Task FalloAlGuardarLaEntrega_LosPedidosNoGuardadosSiguenPendientesEnMemoriaYSePuedeReintentar()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // El bloqueo exclusivo de archivos solo es obligatorio en Windows.
+        }
+
+        Pedido heredia = await Registrar("Heredia");
+        Pedido limon = await Registrar("Limón");
+        DateTime salida = DateTime.Now.AddMinutes(1);
+        string ruta = Path.Combine(_entorno.Raiz, "SJO", "pedidos.json");
+
+        using (new FileStream(ruta, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Throws<ErrorPersistenciaException>(() => _sjo.Entregas.EjecutarRecorridoCompleto(salida));
+        }
+
+        // Memoria == disco: nada quedó entregado, ni en los objetos ni en el repositorio, ni hay ventas.
+        Assert.Equal(EstadoPedido.PendienteEntrega, heredia.Estado);
+        Assert.Equal(EstadoPedido.PendienteEntrega, limon.Estado);
+        Assert.Null(heredia.FechaEntrega);
+        Assert.Null(limon.TiempoTrasladoMinutos);
+        Assert.Equal(2, _sjo.Entregas.ObtenerPendientes().Length);
+        Assert.Empty(_sjo.Repositorio.ObtenerVentas());
+        Assert.All(_entorno.Reiniciar("SJO").Repositorio.ObtenerPedidos(), p => Assert.Equal(EstadoPedido.PendienteEntrega, p.Estado));
+
+        // Con el archivo disponible, el mismo recorrido se puede ejecutar.
+        ResultadoEntregas reintento = _sjo.Entregas.EjecutarRecorridoCompleto(salida);
+        Assert.True(reintento.HuboEntregas);
+        Assert.Equal(2, reintento.ObtenerVentas().Length);
+        Assert.Equal(EstadoPedido.Entregado, _sjo.Repositorio.ObtenerPedido(heredia.Id).Estado);
     }
 
     [Fact]

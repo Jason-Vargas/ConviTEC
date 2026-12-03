@@ -119,6 +119,31 @@ public class PedidoTests
     }
 
     [Fact]
+    public void RestaurarEstado_DeshaceUnaEntregaYUnaCancelacion()
+    {
+        Pedido pedido = CrearPedido();
+        pedido.AgregarLinea(new LineaPedido("P001", 2, 1000m, "SJO"));
+        pedido.Confirmar();
+        EstadoGuardadoPedido pendiente = pedido.CapturarEstado();
+
+        pedido.MarcarEntregado(95.5, Creacion.AddHours(2));
+        Assert.Equal(EstadoPedido.Entregado, pedido.Estado);
+        pedido.RestaurarEstado(pendiente);
+
+        Assert.Equal(EstadoPedido.PendienteEntrega, pedido.Estado);
+        Assert.Null(pedido.TiempoTrasladoMinutos);
+        Assert.Null(pedido.FechaEntrega);
+        Assert.Null(pedido.MotivoRechazo);
+
+        pedido.Cancelar("Sin stock");
+        pedido.RestaurarEstado(pendiente);
+        Assert.Equal(EstadoPedido.PendienteEntrega, pedido.Estado);
+        Assert.Null(pedido.MotivoRechazo);
+        pedido.MarcarEntregado(10, Creacion.AddHours(1));   // Sigue siendo un pedido utilizable.
+        Assert.Equal(EstadoPedido.Entregado, pedido.Estado);
+    }
+
+    [Fact]
     public void NoSeModificanLineasDespuesDeConfirmar()
     {
         Pedido pedido = CrearPedido();

@@ -164,13 +164,16 @@ function Get-EstadoSedesEnBroker([object[]]$declaradas, [object[]]$consumidores)
     foreach ($declarada in $declaradas) {
         $codigo = $declarada.codigo
         $origen = $null
+        $cantidad = 0   # Consumidores de sede.{CODIGO}: debe haber UNO (la instancia de esa sede).
         foreach ($consumidor in $consumidores) {
             if ($consumidor.queue -and $consumidor.queue.name -eq "sede.$codigo") {
-                $origen = if ($consumidor.channel_details -and $consumidor.channel_details.peer_host) { "$($consumidor.channel_details.peer_host)" } else { "?" }
-                break
+                $cantidad++
+                if ($null -eq $origen) {
+                    $origen = if ($consumidor.channel_details -and $consumidor.channel_details.peer_host) { "$($consumidor.channel_details.peer_host)" } else { "?" }
+                }
             }
         }
-        $estado += [pscustomobject]@{ Sede = $codigo; Nombre = $declarada.nombre; Conectada = ($null -ne $origen); Origen = $origen }
+        $estado += [pscustomobject]@{ Sede = $codigo; Nombre = $declarada.nombre; Conectada = ($cantidad -gt 0); Origen = $origen; Consumidores = $cantidad }
     }
     return $estado
 }
@@ -362,6 +365,10 @@ try {
         Write-Paso "compilando y levantando las sedes de esta PC: $($sedesAqui -join ', ') (run-sedes.ps1)..."
         $sedesLevantadas = @(& (Join-Path $PSScriptRoot "run-sedes.ps1") -Sedes $sedesAqui -RabbitHost $hostBroker -PassThru)
         if ($sedesLevantadas.Count -eq 0) { throw "run-sedes.ps1 no levantó ninguna sede." }
+        $yaCorrian = @($sedesLevantadas | Where-Object { $_.Estado -eq "YaCorriendo" })
+        if ($yaCorrian.Count -gt 0) {
+            Write-Nota "Ya estaban corriendo (no se iniciaron de nuevo): $(($yaCorrian | ForEach-Object { $_.Sede }) -join ', '). Si son procesos viejos o huérfanos, ejecuta 'Detener ConviTEC' y vuelve a iniciar."
+        }
 
         Write-Paso "esperando a que cada sede responda por HTTP (máximo $LimiteSedesSegundos s)..."
         $pendientes = $sedesLevantadas
@@ -435,6 +442,12 @@ try {
             if ($item.Conectada) { Write-Bien ("{0,-4} {1,-10} conectada   (desde {2})" -f $item.Sede, $item.Nombre, $item.Origen) }
             else { Write-Nota ("{0,-4} {1,-10} SIN conectar" -f $item.Sede, $item.Nombre) }
         }
+        # Dos instancias con el mismo código de sede (un proceso huérfano, otra PC con esa sede...) se reparten los mensajes.
+        $duplicadas = @($estado | Where-Object { $_.Consumidores -gt 1 })
+        foreach ($item in $duplicadas) {
+            Write-Nota ("{0} tiene {1} consumidores en su cola sede.{0}: hay OTRA INSTANCIA de esa sede conectada (proceso huérfano u otra computadora). RabbitMQ reparte los mensajes entre las dos y se pierden respuestas. Ciérrala (Detener ConviTEC) y vuelve a iniciar." -f $item.Sede, $item.Consumidores)
+        }
+        if ($duplicadas.Count -eq 0) { Write-Bien "Cada cola sede.{CODIGO} tiene un solo consumidor." }
         $origenes = @($conectadas | ForEach-Object { $_.Origen } | Sort-Object -Unique)
         Write-Host ("    Sedes conectadas: {0} de {1}; direcciones de origen distintas: {2}" -f $conectadas.Count, $estado.Count, $origenes.Count)
         if ($Modo -ne "Local" -and $conectadas.Count -lt $estado.Count) {

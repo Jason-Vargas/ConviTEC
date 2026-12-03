@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using ConviTEC.Core.Entregas;
 using ConviTEC.Messaging;
 using Microsoft.Extensions.Configuration;
 
@@ -35,7 +36,27 @@ public sealed class OpcionesSede
     /// <summary>Segundos que el coordinador espera la respuesta de cada sede a una solicitud de reserva.</summary>
     public double PlazoRespuestaSegundos { get; set; } = 5;
 
+    /// <summary>
+    /// Horas de las salidas diarias de los vehículos de reparto (formato HH:mm), p. ej. ["11:00", "15:00"].
+    /// Para sobrescribirlas con variables de entorno hay que indicar la lista completa por posición:
+    /// ConviTEC__SalidasDiarias__0=09:00 y ConviTEC__SalidasDiarias__1=14:00 (si no, se mezclan con las de appsettings.json).
+    /// </summary>
+    public string[] SalidasDiarias { get; set; } = Array.Empty<string>();
+
     public OpcionesRabbitMq RabbitMQ { get; set; } = new();
+
+    /// <summary>Horario validado de las salidas diarias (<see cref="SalidasDiarias"/>).</summary>
+    public HorarioSalidas CrearHorarioSalidas()
+    {
+        try
+        {
+            return HorarioSalidas.Desde(SalidasDiarias);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new InvalidOperationException($"ConviTEC:SalidasDiarias inválido. {ex.Message}", ex);
+        }
+    }
 
     /// <summary>Lee la sección, resuelve rutas relativas contra <paramref name="raizContenido"/> y valida.</summary>
     public static OpcionesSede Cargar(IConfiguration configuracion, string raizContenido)
@@ -62,6 +83,8 @@ public sealed class OpcionesSede
         opciones.DirectorioDatos = Resolver(raizContenido, opciones.DirectorioDatos);
         opciones.DirectorioSemilla = Resolver(raizContenido, opciones.DirectorioSemilla ?? Path.Combine(opciones.DirectorioDatos, "seed"));
         opciones.ArchivoRed = Resolver(raizContenido, opciones.ArchivoRed ?? Path.Combine(opciones.DirectorioDatos, "grafo.json"));
+
+        opciones.CrearHorarioSalidas(); // Falla al arrancar si las salidas están mal escritas o faltan.
 
         try
         {

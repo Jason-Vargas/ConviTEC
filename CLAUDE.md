@@ -77,7 +77,7 @@ src/
 tests/
   ConviTEC.Tests            -> xUnit (Web/: API real en memoria con WebApplicationFactory + BusEnMemoria)
 data/
-  grafo.json                -> sedes (código + ubicacionNodo) y 15 rutas { id, origen, destino, tiempo (min) }
+  grafo.json                -> sedes (código, nombre, ubicacionNodo + ubicacion/latitud/longitud opcionales) y 15 rutas { id, origen, destino, tiempo (min) }
   seed/                     -> SEMILLA versionada (solo lectura)
     catalogo.json           -> 16 productos
     inventarios/inventario-<CODIGO>.json -> inventario inicial por sede
@@ -122,11 +122,25 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
 ## Persistencia (`ConviTEC.Persistence`)
 
 - `IRepositorioSede` (en `Core.Persistencia`) es el contrato; `RepositorioSedeJson` lo implementa.
+- **Pedidos pendientes (estructura propia, enunciado: "estructura definida por los estudiantes para almacenar los pedidos
+  pendientes de entrega y el historial")**: el historial es el AVL de pedidos por Id (todos los estados) y los PENDIENTES
+  tienen un índice propio, un segundo `ArbolAVL` en `RepositorioSedeJson` con clave = ticks de la fecha de creación + Id
+  (recorrido in-orden = del más antiguo al más nuevo; `IRepositorioSede.ObtenerPedidosPendientes()`). Se mantiene al
+  agregar/actualizar (entra al confirmar; sale al entregar o cancelar), se reconstruye al cargar `pedidos.json` y se
+  revierte si la escritura falla; NO se guarda aparte en disco (una sola fuente de verdad). Se eligió un AVL y no una
+  `Cola` porque las entregas siguen el orden del recorrido (destino más cercano), no el de llegada: hay que sacar
+  elementos del medio y el AVL lo hace en O(log n) sin perder el orden. `ServicioEntregas.ObtenerPendientes()` lo usa.
 - En memoria: inventario = AVL por código de producto; pedidos = AVL por Id; ventas = `ListaEnlazada`;
   inventario global = AVL por código de sede.
 - Cada operación que modifica datos se guarda en el momento (archivo temporal + renombrar). Si falla, lanza
-  `ErrorPersistenciaException` y revierte el cambio en memoria. (Excepción: los pedidos se mutan antes de guardar; ver L-03 en `docs/diseno.md`.) Los objetos devueltos son las instancias
+  `ErrorPersistenciaException` y revierte el cambio en memoria. Los objetos devueltos son las instancias
   vivas: tras mutarlos (`item.Reservar`, `pedido.Confirmar`) hay que llamar `GuardarItem(s)` / `ActualizarPedido`.
+  **Pedidos (L-03 resuelta)**: como los servicios mutan la instancia viva y luego guardan, un pedido que no se pudo guardar
+  vuelve en memoria a su estado anterior (`Pedido.CapturarEstado()` / `RestaurarEstado()`, foto `EstadoGuardadoPedido`): en
+  `ServicioPedidos` (`CambiarYGuardar`: confirmar, cancelar, recuperar) y en `ServicioEntregas.PersistirEntregas`, que
+  guarda los pedidos entregados de a uno (cada escritura de `pedidos.json` incluye todos los pedidos en memoria, así que
+  primero se devuelven al estado anterior y se aplican y guardan de a uno; los no guardados siguen PendienteEntrega).
+  Se eligió revertir en vez de trabajar sobre copias porque los servicios, la API y las pruebas comparten las instancias vivas.
 - Ids de pedido: `{SEDE}-NNNN` con consecutivo persistido (`GenerarIdPedido`); nunca reutiliza un Id existente.
 - Carga tolerante: si un archivo falta, se inicializa (inventario desde la semilla, lo demás vacío). Si está vacío
   o corrupto, se renombra a `*.corrupto-FECHA` y se reinicializa. Si hay registros inválidos, se omiten solo esos
@@ -147,6 +161,12 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
   Empates: pedido más antiguo y luego nombre. Modo paso a paso `CalcularSiguienteEntrega`. No modifica pedidos;
   `RegistrarEntregas` los marca entregados con **TiempoTraslado = tiempo del tramo** (no el acumulado) y
   FechaEntrega = salida + acumulado.
+- **Ubicación de la sede** (`Domain.Sedes.Sede`): además del vértice del grafo (`ubicacionNodo`), cada sede puede declarar en
+  `grafo.json` una `ubicacion` descriptiva ("Liberia, Guanacaste") y coordenadas aproximadas `latitud`/`longitud` (grados
+  decimales). Son opcionales e informativas: no intervienen en el cálculo de rutas. Se validan al cargar
+  (`Sede.ValidarCoordenadas`: ambas o ninguna, latitud −90..90, longitud −180..180); si son inválidas se ignoran con
+  advertencia y la sede se conserva. `GET /api/sede` las devuelve (`ubicacion`, `latitud`, `longitud`, también por sede en
+  `sedes[]`) y el encabezado del frontend las muestra.
 - `CargadorRedJson` (Persistence) lee `data/grafo.json`: un archivo inexistente o corrupto lanza
   `ConfiguracionRedInvalidaException`; las rutas o sedes inválidas se omiten con advertencia.
 - Valores de referencia: San José→Limón = 180 (vía Cartago–Paraíso–Turrialba), Cartago→Limón = 135.
@@ -179,6 +199,16 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
 - Reservas (`Domain.Inventarios.ReservaInventario`, inmutable) e Ids de mensajes procesados se guardan en
   `inventario.json` junto con las existencias: **una sola escritura atómica por operación**. Idempotencia doble: por
   IdMensaje y por estado de la reserva del pedido. Liberar sin reserva deja una "lápida", que rechaza una solicitud tardía.
+- **Una sola instancia por sede**: si dos procesos o computadoras usan el mismo código de sede, RabbitMQ reparte los mensajes de
+  `sede.{CODIGO}` entre ambos y cada uno recibe solo una parte (se pierden respuestas de reserva e inventarios). No se usan
+  consumidores exclusivos (tras un corte de red la recuperación automática del cliente podría ser rechazada mientras el
+  broker aún no cierra la conexión vieja). `BusRabbitMq.VerificarInstanciaUnicaAsync` cuenta los consumidores de las colas
+  propias (`QueueDeclarePassive`) al conectar, al recuperar la conexión y cada 30 s (`ServicioMensajeriaSede`); si hay más de
+  uno registra una advertencia y `GET /api/sede` devuelve `otraInstanciaConectada: true` (el frontend lo muestra en rojo).
+  `iniciar.ps1` cuenta los consumidores por cola en su verificación de red y avisa; también avisa de las sedes que "ya
+  estaban corriendo" (procesos viejos) y `detener.ps1` ya no se confunde con procesos terminados que el padre aún retiene.
+  Un consumidor con IP origen distinta (p. ej. 192.168.x.x) es otra computadora; con Docker Desktop las conexiones locales
+  aparecen como 172.x.0.1.
 - Errores: broker caído → `ComunicacionNoDisponibleException`; reintentos de conexión al arrancar y recuperación
   automática después; error al procesar → se reencola una vez.
 - Despliegue en varias PCs: ver `docs/despliegue.md`.
@@ -194,14 +224,27 @@ Orquestan todo; la API (Web) solo debe llamar a estos servicios.
 - `ServicioPedidos.RegistrarPedidoAsync(lineas, destino)`:
   1. Valida y reporta TODOS los errores (sin crear pedido ni consumir Id); combina productos repetidos.
   2. Destino inalcanzable → Cancelado con la componente ("Liberia solo puede entregar en su componente: Liberia, Cañas").
-  3. `PlanificadorAbastecimiento`: local primero; luego sedes **alcanzables** de mayor disponibilidad (MergeSort;
-     empate por código), partiendo cantidades. No alcanza → Cancelado con lo que falta.
+     **La alcanzabilidad solo valida el DESTINO de entrega** (enunciado: "Guanacaste forma un componente aislado; su sede
+     puede abastecerse del inventario global, pero sus vehículos únicamente pueden entregar en destinos alcanzables").
+  3. `PlanificadorAbastecimiento.Planificar(sedeLocal, lineas, disponibilidades)`: local primero; luego **cualquier otra
+     sede con datos y disponibilidad > 0**, esté o no conectada por el grafo, de mayor disponibilidad (MergeSort; empate
+     por código), partiendo cantidades. El enunciado supone que el traslado entre sedes se hace antes del despacho, sin
+     tiempo ni costo. No alcanza → Cancelado con lo que falta ("hay X disponibles en las demás sedes y la local").
+     La sede receptora nunca suma inventario: el pedido es una venta, no un traslado.
   4. Guarda el pedido en Reservando → `CoordinadorReservas` (si algo falla libera todo → Cancelado con motivo).
   5. Confirma en todas → **PendienteEntrega con stock ya descontado**. Confirmación no publicada → aceptado con advertencia.
   `RecuperarAsync` (al conectar): cancela y libera los pedidos que quedaron en Reservando y reenvía ConfirmarReserva de
   los PendienteEntrega (idempotente).
 - `ServicioEntregas`: pendientes propios; `CalcularSiguienteEntrega` y `PlanificarRecorrido` (sin efectos);
   `EjecutarSiguienteEntrega` (paso a paso: se pasa la ubicación y el acumulado anteriores) y `EjecutarRecorridoCompleto`.
+  **Salidas diarias** (`HorarioSalidas`, `Core.Entregas`): el enunciado fija dos salidas por día (11:00 a. m. y 3:00 p. m.)
+  desde la sede donde se registraron los pedidos. Las horas NO están en el código: `ConviTEC:SalidasDiarias`
+  (["11:00","15:00"] en appsettings.json), validadas al arrancar (HH:mm, sin repetidas, al menos una). Cada recorrido
+  corresponde a UNA salida: `ProximaSalida(ahora)` por defecto (después de las 15:00 → 11:00 del día siguiente; una hora
+  exacta cuenta como próxima) o la que elija el usuario (debe ser una hora configurada, de hoy a 7 días). Solo entran los
+  pedidos PendienteEntrega creados ESTRICTAMENTE antes de la hora de la salida (`ObtenerPendientesParaSalida`); los demás
+  esperan a la siguiente. FechaEntrega = hora de salida + minutos acumulados hasta la parada (también en el paso a paso:
+  el cliente reenvía la salida que le devolvió el primer paso, así no cambia a mitad del recorrido).
   Al entregar: Entregado + FechaEntrega + TiempoTraslado (tramo) y una `Venta` en la sede receptora (líneas partidas
   combinadas). Guarda el pedido y luego la venta; `RegistrarVentasFaltantes` (al arrancar) completa las que falten.
 - `ServicioEstadisticas` (`Core.Estadisticas`, solo lectura, solo `IRepositorioSede`): historial de ventas e historial
@@ -227,9 +270,10 @@ Orquestan todo; la API (Web) solo debe llamar a estos servicios.
   reportar en español). JSON camelCase, enums como texto.
 - Rutas: `GET /api/sede` (alias `/api/salud`), `/api/grafo`, `/api/inventario/local`, `POST /api/inventario/agregar`
   (producto conocido → suma unidades; desconocido → exige nombre, categoría y precio), `/api/catalogo/global`,
-  `POST /api/pedidos`, `GET /api/pedidos?estado=&orden=asc|desc`, `/api/pedidos/pendientes`, `/api/entregas/siguiente?desde=&acumulado=`,
-  `/api/entregas/plan`, `POST /api/entregas/entregar-siguiente` (cuerpo opcional `{desde, tiempoAcumulado}`),
-  `POST /api/entregas/recorrido-completo`, `/api/ventas?orden=`, `/api/estadisticas/producto-estrella`,
+  `POST /api/pedidos`, `GET /api/pedidos?estado=&orden=asc|desc`, `/api/pedidos/pendientes`, `/api/entregas/siguiente?desde=&acumulado=&salida=`,
+  `/api/entregas/plan?salida=`, `/api/entregas/salidas` (horas configuradas, próxima y siguientes), `POST /api/entregas/entregar-siguiente`
+  (cuerpo opcional `{desde, tiempoAcumulado, salida}`), `POST /api/entregas/recorrido-completo` (cuerpo opcional `{salida}`;
+  `salida` = "2026-12-03T11:00"; sin ella, la próxima; las respuestas incluyen la `salida` usada), `/api/ventas?orden=`, `/api/estadisticas/producto-estrella`,
   `/api/estadisticas/ingresos-por-producto`, `/api/estadisticas/peores-pedidos?n=5`; globales (toda la cadena, cada
   respuesta con `cobertura[]` y `notaCobertura`, p. ej. "Sin datos de: LIB"): `/api/estadisticas/global/producto-estrella`,
   `/api/estadisticas/global/ingresos-por-producto` y `/api/estadisticas/global/peores-pedidos?n=5`.
@@ -259,6 +303,8 @@ disponibles). Atajos de línea de comandos (`Web/Configuracion/ArgumentosSede`):
 - `CodigoSede`: código de la sede que ejecuta esta instancia (debe existir en `grafo.json`).
 - `DirectorioDatos`: carpeta raíz de datos; la sede usa `{DirectorioDatos}/{SEDE}/` y la semilla `{DirectorioDatos}/seed/`.
 - `PuertoHttp` (opcional): escucha en `http://0.0.0.0:{puerto}`. `PlazoRespuestaSegundos`: espera de reservas (5).
+- `SalidasDiarias`: horas de salida de los vehículos (HH:mm), p. ej. `["11:00", "15:00"]`. Para sobrescribirlas con variables de entorno
+  indicar la lista completa por posición (`ConviTEC__SalidasDiarias__0=09:00`, `ConviTEC__SalidasDiarias__1=14:00`).
 - `RabbitMQ`: `Host`, `Puerto`, `Usuario`, `Clave`, `VirtualHost`, `ExchangeDirecto`, `ExchangeDifusion`, `SegundosEntreReintentos`.
 
 `launchSettings.json` trae un perfil por sede: Liberia (5101), Alajuela (5102), SanJose (5103), Limon (5104).

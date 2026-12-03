@@ -18,10 +18,13 @@ namespace ConviTEC.Core.Pedidos;
 /// <list type="number">
 /// <item><b>Validar la entrada</b>: al menos una línea, cantidades &gt; 0, productos del catálogo global y destino
 /// existente en la red. Se reportan TODOS los errores; no se crea pedido ni se consume un Id.</item>
-/// <item><b>Alcanzabilidad</b>: si el destino no es alcanzable desde la sede, se rechaza explicando su componente
-/// (p. ej. "Liberia solo puede entregar en su componente: Liberia, Cañas").</item>
-/// <item><b>Abastecimiento</b> (<see cref="PlanificadorAbastecimiento"/>): local primero; luego sedes alcanzables de
-/// mayor disponibilidad, partiendo cantidades. Si la disponibilidad global no alcanza, se rechaza.</item>
+/// <item><b>Alcanzabilidad del DESTINO</b>: si el destino de entrega no es alcanzable desde la sede, se rechaza explicando
+/// su componente (p. ej. "Liberia solo puede entregar en su componente: Liberia, Cañas"). Es lo único que limita la red:
+/// el enunciado dice que una sede aislada puede abastecerse del inventario global, pero sus vehículos solo entregan en
+/// destinos alcanzables.</item>
+/// <item><b>Abastecimiento</b> (<see cref="PlanificadorAbastecimiento"/>): local primero; luego las demás sedes de
+/// mayor disponibilidad (estén o no conectadas por el grafo), partiendo cantidades. Si la disponibilidad global no
+/// alcanza, se rechaza.</item>
 /// <item><b>Reservar</b> (fase 1, <see cref="CoordinadorReservas"/>): si alguna sede rechaza o no responde, el
 /// coordinador libera TODO y el pedido queda Cancelado con el motivo.</item>
 /// <item><b>Confirmar</b> (fase 2) en todas las participantes → PendienteEntrega (stock descontado).</item>
@@ -103,8 +106,7 @@ public sealed class ServicioPedidos
         {
             disponibilidades[i] = catalogo.Buscar(combinadas[i].CodigoProducto!);
         }
-        PlanAbastecimiento plan = PlanificadorAbastecimiento.Planificar(sede.Codigo, combinadas, disponibilidades,
-            codigoSede => EsSedeAlcanzable(sede, codigoSede));
+        PlanAbastecimiento plan = PlanificadorAbastecimiento.Planificar(sede.Codigo, combinadas, disponibilidades);
         if (!plan.Suficiente)
         {
             return RechazarSinReservas(pedido, plan.Motivo!);
@@ -125,16 +127,14 @@ public sealed class ServicioPedidos
                 .ReservarAsync(pedido.Id, plan.ObtenerAsignaciones(), cancelacion).ConfigureAwait(false);
             if (!reserva.Exitosa)
             {
-                pedido.Cancelar(reserva.Motivo ?? "No se pudo reservar en todas las sedes.");
-                _repositorio.ActualizarPedido(pedido);
+                CambiarYGuardar(pedido, p => p.Cancelar(reserva.Motivo ?? "No se pudo reservar en todas las sedes."));
                 _logger.LogInformation("Pedido {Pedido} rechazado: {Motivo}", pedido.Id, pedido.MotivoRechazo);
                 return ResultadoRegistroPedido.CrearRechazado(pedido);
             }
 
             string[] sedes = plan.ObtenerSedes();
             ResultadoFaseDos confirmacion = await _coordinador.ConfirmarAsync(pedido.Id, sedes, cancelacion).ConfigureAwait(false);
-            pedido.Confirmar();
-            _repositorio.ActualizarPedido(pedido);
+            CambiarYGuardar(pedido, p => p.Confirmar());
 
             var advertencias = new ListaEnlazada<string>();
             if (!confirmacion.Completo)
@@ -180,8 +180,7 @@ public sealed class ServicioPedidos
             string[] sedes = pedido.ObtenerSedesParticipantes();
             if (pedido.Estado == EstadoPedido.Reservando && !EstaEnCurso(pedido.Id))
             {
-                pedido.Cancelar(MotivoInterrumpido);
-                _repositorio.ActualizarPedido(pedido);
+                CambiarYGuardar(pedido, p => p.Cancelar(MotivoInterrumpido));
                 await _coordinador.LiberarAsync(pedido.Id, sedes, MotivoInterrumpido, cancelacion).ConfigureAwait(false);
                 cancelados++;
                 _logger.LogWarning("Pedido {Pedido} quedó a medio reservar: cancelado y reservas liberadas.", pedido.Id);
@@ -254,10 +253,24 @@ public sealed class ServicioPedidos
         return indice;
     }
 
-    /// <summary>Una sede remota puede aportar si su vértice está en la misma componente que la sede local.</summary>
-    private bool EsSedeAlcanzable(Sede local, string codigoSede)
+    /// <summary>
+    /// Aplica una transición al pedido y la guarda. Si la escritura falla (<see cref="ErrorPersistenciaException"/>), el
+    /// pedido vuelve en memoria al estado que tenía antes, para que memoria y disco no queden distintos (L-03): el cambio
+    /// solo "vale" si se pudo guardar. La excepción se relanza para que quien llama sepa que no se guardó.
+    /// </summary>
+    private void CambiarYGuardar(Pedido pedido, Action<Pedido> transicion)
     {
-        return _grafo.IntentarObtenerSede(codigoSede, out Sede? remota) && _grafo.EsAlcanzable(local.UbicacionNodo, remota.UbicacionNodo);
+        EstadoGuardadoPedido anterior = pedido.CapturarEstado();
+        transicion(pedido);
+        try
+        {
+            _repositorio.ActualizarPedido(pedido);
+        }
+        catch (ErrorPersistenciaException)
+        {
+            pedido.RestaurarEstado(anterior);
+            throw;
+        }
     }
 
     /// <summary>Rechazo antes de reservar: el pedido se guarda Cancelado con el motivo.</summary>

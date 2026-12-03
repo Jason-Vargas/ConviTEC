@@ -17,18 +17,19 @@ reparten por una red vial modelada como grafo. Los diagramas completos están en
 
 | ID | Requerimiento |
 |---|---|
-| RF-01 | Las sedes y rutas se configuran en `data/grafo.json`; ninguna está escrita en el código. |
+| RF-01 | Las sedes y rutas se configuran en `data/grafo.json`; ninguna está escrita en el código. Cada sede declara su vértice y, opcionalmente, una ubicación descriptiva y coordenadas aproximadas (validadas al cargar, informativas). |
 | RF-02 | Cada sede consulta su inventario, agrega unidades y registra productos nuevos. |
 | RF-03 | Cada sede ve un catálogo global: la disponibilidad de cada producto en todas las sedes. |
 | RF-04 | El catálogo y el inventario usan una estructura de datos propia con búsqueda por código y listado ordenado. |
 | RF-05 | Cada sede guarda sus datos en sus propios archivos JSON y los recupera al reiniciar. |
 | RF-06 | Las sedes se comunican solo por RabbitMQ y mantienen copias actualizadas del inventario ajeno. |
 | RF-07 | Se registran pedidos de uno o varios productos con un destino; se informan todos los errores de la entrada. |
-| RF-08 | El pedido se abastece primero de la sede local y luego de otras sedes alcanzables, partiendo cantidades. |
+| RF-08 | El pedido se abastece primero de la sede local y luego de cualquier otra sede con stock del inventario global (esté o no conectada por el grafo), partiendo cantidades. La alcanzabilidad solo limita el destino de entrega (RF-10). |
 | RF-09 | El stock de otras sedes se reserva en dos fases: reservar y luego confirmar, o liberar si algo falla. |
 | RF-10 | Un pedido a un destino inalcanzable se rechaza y se explica qué puede alcanzar la sede. |
 | RF-11 | La red es un grafo con matriz de adyacencia y las rutas más cortas se calculan con Dijkstra propio. |
 | RF-12 | Las entregas se planifican hacia el destino más cercano, paso a paso o como recorrido completo. |
+| RF-20 | Cada sede tiene dos salidas diarias (11:00 y 15:00, configurables). Un recorrido corresponde a una salida, solo incluye los pedidos creados antes de esa hora y la fecha de entrega es la hora de salida más los minutos acumulados. |
 | RF-13 | Se consultan el historial de pedidos y los pedidos pendientes. |
 | RF-14 | Cada entrega genera una venta y se consulta el historial de ventas. |
 | RF-15 | Se calculan los ingresos por producto y el producto estrella (con empates). |
@@ -74,8 +75,8 @@ recorrido completo puede no serlo**.
 **Inventario compartido, desperdicio y sobrestock.** Como una sede puede usar el stock de otra, no hace falta que
 todas guarden reservas grandes de cada producto, y las existencias que a una le sobran sirven para los pedidos de
 otra. Eso puede reducir el sobrestock y el desperdicio. Límites: el sistema **no modela el traslado físico** de la
-mercadería de una sede a otra (el recorrido sale de la sede que recibe el pedido y no suma ese tiempo) ni los
-vencimientos. Por eso no se puede cuantificar un ahorro neto de emisiones o de desperdicio.
+mercadería de una sede a otra: el enunciado supone que ese traslado se hace antes del despacho, sin tiempo ni costo, y
+el recorrido sale de la sede que recibe el pedido. Tampoco se modelan los vencimientos. Por eso no se puede cuantificar un ahorro neto de emisiones o de desperdicio.
 
 ---
 
@@ -227,6 +228,100 @@ aprovecha.
 | Sincronización | [Secuencia 7.2](uml.md#72-sincronización-de-inventario-y-estadísticas) |
 | Entregas con Dijkstra | [Secuencia 7.3](uml.md#73-entrega-paso-a-paso-con-dijkstra) |
 
+### Arquitectura de despliegue
+
+Cuatro instancias de la misma aplicación; entre ellas solo viaja RabbitMQ (sin HTTP, archivos ni base de datos
+compartidos). Cada sede guarda sus propios archivos en `data/{CODIGO}/`.
+
+```mermaid
+flowchart TB
+    subgraph LIB["Sede LIB (puerto 5101)"]
+        NL["Navegador"] -->|HTTP| AL["ConviTEC.Web<br/>API + wwwroot"]
+        AL --> FL[("data/LIB/*.json")]
+    end
+    subgraph ALA["Sede ALA (puerto 5102)"]
+        NA["Navegador"] -->|HTTP| AA["ConviTEC.Web<br/>API + wwwroot"]
+        AA --> FA[("data/ALA/*.json")]
+    end
+    subgraph MQ["RabbitMQ (puerto 5672)"]
+        D{{"convitec.directo<br/>(direct)"}}
+        F{{"convitec.broadcast<br/>(fanout)"}}
+        QD["colas sede.CODIGO"]
+        QF["colas sede.CODIGO.difusion"]
+        D -->|"routing key = código"| QD
+        F -->|copia a todas| QF
+    end
+    subgraph SJO["Sede SJO (puerto 5103)"]
+        NS["Navegador"] -->|HTTP| AS["ConviTEC.Web<br/>API + wwwroot"]
+        AS --> FS[("data/SJO/*.json")]
+    end
+    subgraph LIM["Sede LIM (puerto 5104)"]
+        NM["Navegador"] -->|HTTP| AM["ConviTEC.Web<br/>API + wwwroot"]
+        AM --> FM[("data/LIM/*.json")]
+    end
+    AL <-->|AMQP| MQ
+    AA <-->|AMQP| MQ
+    AS <-->|AMQP| MQ
+    AM <-->|AMQP| MQ
+```
+
+### Reserva en dos fases (pedido con stock de otra sede)
+
+Ejemplo: SJO recibe un pedido de un producto que solo tiene LIM. Solo se valida la alcanzabilidad del **destino**; el
+stock puede salir de cualquier sede con existencias, esté o no conectada por el grafo (RF-08).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Usuario
+    participant SP as SJO ServicioPedidos
+    participant C as SJO CoordinadorReservas
+    participant G as SJO GestorRespuestasPendientes
+    participant PS as SJO ProcesadorMensajesSede
+    participant MQ as RabbitMQ
+    participant PL as LIM ProcesadorMensajesSede
+    participant RL as LIM ParticipanteReservas
+
+    U->>SP: POST /api/pedidos
+    SP->>SP: validar, EsAlcanzable (BFS) solo del destino y PlanificadorAbastecimiento (cualquier sede con stock)
+    SP->>SP: AgregarPedido (Reservando)
+    SP->>C: ReservarAsync(id, asignaciones)
+    Note over C: Las sedes se piden en paralelo. La parte local no usa mensajes
+    C->>G: Registrar(IdMensaje, plazo de 5 s)
+    C->>MQ: SolicitudReserva (directo a LIM)
+    MQ->>PL: cola sede.LIM
+    PL->>RL: ReservarAsync
+    RL->>RL: con cerrojo: reservar copias y GuardarOperacionReserva
+    RL->>MQ: ActualizacionInventario (difusión)
+    RL-->>PL: RespuestaReservaCarga
+    PL->>MQ: RespuestaReserva (IdCorrelacion = IdMensaje de la solicitud)
+    MQ->>PS: cola sede.SJO
+    PS->>G: EntregarRespuesta
+    G-->>C: completa la espera
+
+    alt Todas las sedes aceptan
+        C-->>SP: Exitosa
+        SP->>C: ConfirmarAsync(id, sedes)
+        C->>MQ: ConfirmarReserva
+        Note over C,MQ: No espera respuesta. Si no se puede publicar, el pedido queda aceptado con advertencia
+        MQ->>PL: ConfirmarReserva
+        PL->>RL: ConfirmarAsync: ConfirmarSalida (descuenta)
+        RL->>MQ: ActualizacionInventario (difusión)
+        SP->>SP: pedido.Confirmar y ActualizarPedido
+        SP-->>U: 201 PendienteEntrega
+    else Una sede rechaza, no responde o no hay broker
+        Note over C: Se libera en las que aceptaron y en las que no respondieron
+        C->>MQ: LiberarReserva
+        MQ->>PL: LiberarReserva
+        PL->>RL: LiberarAsync (si no había reserva, guarda una lápida)
+        C-->>SP: no exitosa, con motivo
+        SP->>SP: pedido.Cancelar(motivo)
+        SP-->>U: 422 Cancelado
+    end
+```
+
+Los demás diagramas (clases por capa, sincronización y entregas con Dijkstra) están en [uml.md](uml.md).
+
 Decisiones principales:
 
 1. **Capas con inversión de dependencias:** `Core` define `IRepositorioSede`, `IRepositorioEstadisticasGlobales` e
@@ -237,19 +332,25 @@ Decisiones principales:
    cambia el resultado.
 4. **Red:** matriz de adyacencia, BFS para alcanzabilidad, Dijkstra con montículo mínimo y planificador voraz.
 5. **Ordenamientos:** `MergeSort` (estable y O(n log n) en el peor caso) con comparadores encadenados.
+6. **Pedidos pendientes e historial:** el historial es el AVL de pedidos por Id (todos los estados) y los pendientes de
+   entrega tienen un índice propio, un segundo AVL ordenado por fecha de creación (clave: ticks + Id). Se actualiza al
+   confirmar, cancelar y entregar, se reconstruye al cargar y no se guarda aparte en disco, así no hay dos fuentes de
+   verdad. No es una `Cola` porque el recorrido de entregas no sigue el orden de llegada: se sacan pedidos del medio y el
+   AVL lo hace en O(log n) conservando el orden.
 
 ### Limitaciones conocidas
 
 | # | Limitación |
 |---|---|
-| L-01 | Si no se pudo publicar `ConfirmarReserva` y el pedido se entrega antes de reconectar, la confirmación ya no se reenvía (`RecuperarAsync` solo revisa pedidos `PendienteEntrega`). La sede remota mantiene las unidades reservadas: no hay sobreventa, pero su cantidad no se descuenta. |
-| L-02 | Si no se pudo publicar `LiberarReserva` de un pedido rechazado, tampoco se reenvía; las reservas no vencen. |
-| L-03 | Los pedidos se modifican sobre la instancia en memoria antes de guardarse. Si falla la escritura de `pedidos.json`, el cambio queda en memoria aunque no en disco. Con inventario y reservas esto no ocurre porque se trabaja sobre copias. |
+| L-01 | Si no se pudo publicar `ConfirmarReserva` y el pedido se entrega antes de reconectar, la confirmación ya no se reenvía (`RecuperarAsync` solo revisa pedidos `PendienteEntrega`). La sede remota mantiene las unidades reservadas: no hay sobreventa, pero su cantidad no se descuenta. **Se evaluó en la etapa 11 y no se corrigió**: reenviar la confirmación de todo pedido entregado o cancelado en cada reconexión crecería sin límite, y hacerlo bien exige guardar por pedido qué sedes quedaron pendientes de notificar (una bandeja de salida persistida), un cambio de formato en `pedidos.json` y de protocolo que excede esta etapa. |
+| L-02 | Si no se pudo publicar `LiberarReserva` de un pedido rechazado, tampoco se reenvía; las reservas no vencen. Mismo motivo que L-01 para no haberla corregido en la etapa 11. |
+| L-11 | Dos instancias con el mismo código de sede (un proceso huérfano u otra computadora) se reparten los mensajes de su cola. El sistema no lo impide (los consumidores exclusivos arriesgan la recuperación automática tras un corte de red); lo **detecta y avisa**: advertencia en el log, `otraInstanciaConectada` en `/api/sede`, aviso en el frontend y en `iniciar.ps1`. |
+| L-03 | **Resuelta en la etapa 11.** Los pedidos se modificaban en memoria antes de guardarse y, si fallaba la escritura de `pedidos.json`, el cambio quedaba solo en memoria. Ahora, si no se pudo guardar, el pedido vuelve a su estado anterior (`Pedido.CapturarEstado` y `RestaurarEstado`); las entregas se guardan de a uno. Se revierte en vez de trabajar sobre copias porque los servicios, la API y las pruebas comparten las instancias vivas. |
 | L-04 | Entregar escribe `pedidos.json` y luego `ventas.json` (no es una sola operación). Una venta faltante se completa al arrancar (`RegistrarVentasFaltantes`). |
 | L-05 | Un mensaje cuyo procesamiento falla dos veces se descarta; no hay cola de mensajes muertos. |
 | L-06 | No hay autenticación en la API ni cifrado (HTTP y AMQP sin TLS); las credenciales de RabbitMQ por defecto son de desarrollo. Está pensado para una red local de confianza. |
 | L-07 | El planificador voraz no garantiza el recorrido total mínimo ni vuelve a la sede. |
-| L-08 | No se modela el traslado de mercadería entre sedes. |
+| L-08 | No se modela el traslado de mercadería entre sedes (por enunciado se hace antes del despacho, sin tiempo ni costo). Una sede aislada, como Liberia, puede abastecerse de cualquier sede. |
 | L-09 | El catálogo global se reconstruye en cada consulta, y las estadísticas viajan completas: ambos crecen con los datos. |
 | L-10 | El broker es único; si cae, no se pueden usar existencias de otras sedes hasta que vuelva. |
 
@@ -286,19 +387,20 @@ Decisiones principales:
 
 | Req. | Pruebas automatizadas (A) y manuales (PM) | Resultado |
 |---|---|---|
-| RF-01 | `CargadorRedJsonTests.GrafoRealDelRepositorio_CargaLasQuinceRutasYCuatroSedesSinAdvertencias`, `CargadorRedJsonTests.RutasYSedesInvalidas_SeOmitenConAdvertenciaYElRestoCarga` | Aprobado |
+| RF-01 | `CargadorRedJsonTests.GrafoRealDelRepositorio_CargaLasQuinceRutasYCuatroSedesSinAdvertencias`, `CargadorRedJsonTests.RutasYSedesInvalidas_SeOmitenConAdvertenciaYElRestoCarga`, `CargadorRedJsonTests.GrafoReal_CadaSedeTieneUbicacionYCoordenadasAproximadasEnCostaRica`, `CargadorRedJsonTests.CoordenadasInvalidas_SeIgnoranConAdvertenciaPeroLaSedeSeConserva`, `SedeTests.CoordenadasFueraDeRango_Lanzan`, `ApiSedeTests.Sede_InformaUbicacionYCoordenadasDeLaLocalYDeLasDemas` | Aprobado |
 | RF-02 | `ServicioInventarioTests.AgregarUnidades_PersisteYLasDemasSedesVenElCambio`, `ServicioInventarioTests.RegistrarProductoNuevo_YRechazarCodigosExistentes`, `ApiSedeTests.Agregar_ProductoNuevoConDatos_LoRegistra` | Aprobado |
 | RF-03 | `ServicioInventarioTests.CatalogoGlobal_DisponibilidadPorSedeConDatosLocalesYRemotos`, `ApiVariasSedesTests.CatalogoGlobal_MuestraElInventarioDeLaOtraSede`; PM-02, PM-09 | Aprobado |
 | RF-04 | `ArbolAVLTests.ClavesTexto_EstiloCodigoProducto_SeOrdenanYBalancean`, `ArbolAVLTests.OperacionesAleatorias_ContrastadasConModeloDeReferencia`, `ServicioInventarioTests.ConsultarInventarioLocal_OrdenadoPorCodigo` | Aprobado |
 | RF-05 | `RepositorioSedeJsonTests.Inventario_GuardarYReiniciar_ReconstruyeIgual`, `RepositorioSedeJsonTests.Pedidos_TodosLosEstados_GuardarYReiniciar_ReconstruyeIgual`, `RepositorioSedeJsonTests.Ventas_GuardarYReiniciar_ReconstruyeIgualYEnOrden` | Aprobado |
 | RF-06 | `ProcesadorMensajesSedeTests.SincronizarAlArrancar_TodasLasSedesQuedanConLaCopiaDeLasDemas`, `ProcesadorMensajesSedeTests.ActualizacionMasViejaQueLaGuardada_SeIgnora`, `SerializadorMensajesTests.SolicitudReserva_IdaYVuelta_ConservaSobreYPayload`; PM-01, PM-02 | Aprobado |
 | RF-07 | `ServicioPedidosTests.EntradaInvalida_ReportaTodosLosErroresSinCrearPedido`, `ServicioPedidosTests.ProductosRepetidos_SeCombinanEnUnaLinea`, `ApiSedeTests.Pedido_Invalido_400ConTodosLosErroresYSinPedido` | Aprobado |
-| RF-08 | `PlanificadorAbastecimientoTests.AlcanzaConLoLocal_SoloParticipaLaSedeLocal`, `PlanificadorAbastecimientoTests.Faltante_SeTomaPrimeroDeLaSedeConMasDisponibilidad`, `ServicioPedidosTests.CantidadMayorQueLaLocal_SeParteEntreSedes` | Aprobado |
+| RF-08 | `PlanificadorAbastecimientoTests.AlcanzaConLoLocal_SoloParticipaLaSedeLocal`, `PlanificadorAbastecimientoTests.Faltante_SeTomaPrimeroDeLaSedeConMasDisponibilidad`, `ServicioPedidosTests.CantidadMayorQueLaLocal_SeParteEntreSedes`, `PlanificadorAbastecimientoTests.TodasLasSedesConDatosPuedenAportar_LaRedNoLimitaElAbastecimiento`, `ServicioPedidosTests.SedeAislada_AbasteceAOtrasSedes_ALAConDestinoHeredia_TomaStockDeLiberia`, `ServicioPedidosTests.DesdeLiberia_SePuedeAbastecerDeSedesDeOtraComponente_YEntregarEnCanas` | Aprobado |
 | RF-09 | `CoordinadorReservasTests.TodasAceptan_ReservaEnCadaSedeYConfirmarDescuenta`, `CoordinadorReservasTests.UnaSedeRechaza_ElPedidoFallaYSeLiberanLasDemas`, `ApiVariasSedesTests.PedidoQueNecesitaStockDeLimon_ReservaEnAmbasYSeSincroniza`; PM-03 | Aprobado |
-| RF-10 | `ServicioPedidosTests.DestinoInalcanzable_SeRechazaExplicandoLaComponenteYSinReservas`, `ServicioPedidosTests.DesdeLiberia_SoloSePuedeEntregarEnSuComponente`; PM-04 | Aprobado |
-| RF-11 | `GrafoDistribucionTests.MatrizDeAdyacencia_EsSimetricaConDiagonalCeroYSinAristaDondeNoHayRuta`, `DijkstraTests.SanJoseALimon_Son180MinutosViaCartagoParaisoTurrialba`, `DijkstraTests.TodosLosPares_CoincidenConFloydWarshall` | Aprobado |
+| RF-10 | `ServicioPedidosTests.DestinoInalcanzable_SeRechazaExplicandoLaComponenteYSinReservas`, `ServicioPedidosTests.DesdeLiberia_SoloSePuedeEntregarEnSuComponente`, `ServicioPedidosTests.DesdeLiberia_ConDestinoLimon_SigueRechazadoPorDestinoInalcanzable_AunqueHayaStock`; PM-04 | Aprobado |
+| RF-11 | `GrafoDistribucionTests.MatrizDeAdyacencia_EsSimetricaConDiagonalCeroYSinAristaDondeNoHayRuta`, `DijkstraTests.SanJoseALimon_Son180MinutosViaCartagoParaisoTurrialba`, `DijkstraTests.TodosLosPares_CoincidenConFloydWarshall`, `CargadorRedJsonTests.GrafoReal_TieneExactamenteLasQuinceRutasDelEnunciado` | Aprobado |
 | RF-12 | `PlanificadorEntregasTests.Greedy_EligeSiempreElDestinoMasCercanoYRecalculaDesdeAhi`, `PlanificadorEntregasTests.PasoAPaso_RepetidoHastaTerminar_CoincideConElRecorridoCompleto`, `ApiSedeTests.Entregas_PasoAPaso_ContinuaDesdeDondeQuedo`; PM-09 | Aprobado |
-| RF-13 | `ServicioEstadisticasTests.HistorialPedidos_FiltradoPorEstado`, `ServicioEstadisticasTests.Pendientes_SoloPendienteEntrega_LosMasAntiguosPrimero`, `ApiSedeTests.Pedidos_HistorialOrdenablePorFecha` | Aprobado |
+| RF-20 | `HorarioSalidasTests.AntesDeLas11_LaProximaEsLaDeLas11DeHoy`, `HorarioSalidasTests.EntreLas11YLas15_LaProximaEsLaDeLas15DeHoy`, `HorarioSalidasTests.DespuesDeLas15_LaProximaEsLaDeLas11DelDiaSiguiente`, `ServicioEntregasTests.PedidoCreadoDespuesDeLaSalida_NoEntraYEntraEnLaSiguiente`, `ServicioEntregasTests.PasoAPaso_ConSalidaProgramada_LasFechasDeEntregaSonSalidaMasAcumulado`, `ApiSedeTests.Entregas_ConSalidaElegida_LaFechaDeEntregaEsSalidaMasAcumulado`, `ApiSedeTests.Entregas_SalidaQueNoEsUnaHoraProgramada_400ListandoLasValidas` | Aprobado |
+| RF-13 | `ServicioEstadisticasTests.HistorialPedidos_FiltradoPorEstado`, `ServicioEstadisticasTests.Pendientes_SoloPendienteEntrega_LosMasAntiguosPrimero`, `ApiSedeTests.Pedidos_HistorialOrdenablePorFecha`, `RepositorioPendientesTests.LosPendientesSalenPorOrdenDeCreacion_NoPorId`, `RepositorioPendientesTests.SeMantieneAlConfirmarEntregarYCancelar`, `RepositorioPendientesTests.SeReconstruyeAlCargarYNoSeGuardaAparteEnDisco`, `RepositorioPendientesTests.FalloAlEscribir_RevierteElIndiceDePendientes` | Aprobado |
 | RF-14 | `ServicioEntregasTests.RecorridoCompleto_EntregaTodoAgrupandoDestinosYPersiste`, `ServicioEstadisticasTests.HistorialVentas_PorDefectoLasMasRecientesPrimero_YAscendenteSiSePide` | Aprobado |
 | RF-15 | `ServicioEstadisticasTests.ProductoEstrella_GanaPorIngresosNoPorUnidades`, `ServicioEstadisticasTests.ProductoEstrella_Empate_DevuelveTodosLosEmpatadosPorCodigo`, `ServicioEstadisticasTests.IngresosPorProducto_DeMayorAMenor_EmpateDesempatadoPorCodigo` | Aprobado |
 | RF-16 | `ServicioEstadisticasTests.PeoresPedidos_OrdenAscendentePorRendimiento_DevuelveLosNPeores`, `ServicioEstadisticasTests.PeoresPedidos_TiempoCero_FueraDelRankingPeroInformadoAparte` | Aprobado |

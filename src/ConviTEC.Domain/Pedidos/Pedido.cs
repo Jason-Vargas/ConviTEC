@@ -171,6 +171,22 @@ public sealed class Pedido
         Estado = EstadoPedido.Entregado;
     }
 
+    /// <summary>Foto del estado actual (estado, motivo, tiempo de traslado y fecha de entrega) para poder revertir un cambio.</summary>
+    public EstadoGuardadoPedido CapturarEstado() => new(Estado, MotivoRechazo, TiempoTrasladoMinutos, FechaEntrega);
+
+    /// <summary>
+    /// Vuelve a un estado capturado antes con <see cref="CapturarEstado"/>. SOLO para deshacer un cambio cuando no se pudo
+    /// guardar en disco (así la memoria nunca queda distinta de lo guardado); no valida transiciones y no debe usarse
+    /// para avanzar el pedido: para eso están <see cref="Confirmar"/>, <see cref="Cancelar"/> y <see cref="MarcarEntregado"/>.
+    /// </summary>
+    public void RestaurarEstado(EstadoGuardadoPedido estadoGuardado)
+    {
+        Estado = estadoGuardado.Estado;
+        MotivoRechazo = estadoGuardado.MotivoRechazo;
+        TiempoTrasladoMinutos = estadoGuardado.TiempoTrasladoMinutos;
+        FechaEntrega = estadoGuardado.FechaEntrega;
+    }
+
     public override string ToString() => $"{Id} ({Estado}) -> {DestinoEntrega}";
 
     private void ExigirEstado(EstadoPedido requerido, string operacion)

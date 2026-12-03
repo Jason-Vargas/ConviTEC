@@ -1,10 +1,10 @@
 {
-  "descripcion": "Red de distribución: grafo NO dirigido, peso = tiempo de viaje en minutos. Las sedes se marcan por su vértice (ubicacionNodo). Agregar o quitar sedes y rutas aquí: el sistema no tiene sedes ni rutas quemadas en el código.",
+  "descripcion": "Red de distribución: grafo NO dirigido, peso = tiempo de viaje en minutos. Las sedes se marcan por su vértice (ubicacionNodo); ubicacion, latitud y longitud son opcionales e informativas (no afectan a las rutas). Agregar o quitar sedes y rutas aquí: el sistema no tiene sedes ni rutas quemadas en el código.",
   "sedes": [
-    { "codigo": "LIB", "nombre": "Liberia",  "ubicacionNodo": "Liberia" },
-    { "codigo": "ALA", "nombre": "Alajuela", "ubicacionNodo": "Alajuela" },
-    { "codigo": "SJO", "nombre": "San José", "ubicacionNodo": "San José" },
-    { "codigo": "LIM", "nombre": "Limón",    "ubicacionNodo": "Limón" }
+    { "codigo": "LIB", "nombre": "Liberia",  "ubicacionNodo": "Liberia",   "ubicacion": "Liberia, Guanacaste",  "latitud": 10.6346, "longitud": -85.4377 },
+    { "codigo": "ALA", "nombre": "Alajuela", "ubicacionNodo": "Alajuela",   "ubicacion": "Alajuela, Alajuela",   "latitud": 10.0162, "longitud": -84.2142 },
+    { "codigo": "SJO", "nombre": "San José", "ubicacionNodo": "San José",   "ubicacion": "San José, San José",   "latitud": 9.9281,  "longitud": -84.0907 },
+    { "codigo": "LIM", "nombre": "Limón",    "ubicacionNodo": "Limón",      "ubicacion": "Limón, Limón",         "latitud": 9.9907,  "longitud": -83.0360 }
   ],
   "rutas": [
     { "id": "R01", "origen": "Liberia",    "destino": "Cañas",     "tiempo": 65 },
