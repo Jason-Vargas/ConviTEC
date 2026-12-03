@@ -45,6 +45,49 @@ public sealed class CargadorRedJsonTests : IDisposable
         Assert.False(grafo.EsAlcanzable("Liberia", "San José"));
     }
 
+    /// <summary>Las 15 rutas EXACTAS del enunciado (no dirigidas, tiempo en minutos): Id, extremos y minutos.</summary>
+    private static readonly (string Id, string A, string B, int Minutos)[] RutasDelEnunciado =
+    {
+        ("R01", "Liberia", "Cañas", 65),
+        ("R02", "Puntarenas", "Orotina", 45),
+        ("R03", "Puntarenas", "Alajuela", 80),
+        ("R04", "Orotina", "Alajuela", 55),
+        ("R05", "Alajuela", "San José", 35),
+        ("R06", "Alajuela", "Heredia", 20),
+        ("R07", "San José", "Heredia", 20),
+        ("R08", "San José", "Cartago", 45),
+        ("R09", "Cartago", "Paraíso", 15),
+        ("R10", "Paraíso", "Turrialba", 45),
+        ("R11", "San José", "Guápiles", 70),
+        ("R12", "Guápiles", "Siquirres", 55),
+        ("R13", "Siquirres", "Limón", 65),
+        ("R14", "Turrialba", "Limón", 75),
+        ("R15", "Guápiles", "Turrialba", 80),
+    };
+
+    [Fact]
+    public void GrafoReal_TieneExactamenteLasQuinceRutasDelEnunciado()
+    {
+        GrafoDistribucion grafo = CargadorRedJson.Cargar(Path.Combine(BuscarRaizRepositorio(), "data", "grafo.json")).Grafo;
+
+        Assert.Equal(RutasDelEnunciado.Length, grafo.CantidadRutas);   // Ni una más ni una menos.
+        ConviTEC.Domain.Red.Ruta[] rutas = grafo.ObtenerRutas();
+        foreach ((string id, string a, string b, int minutos) in RutasDelEnunciado)
+        {
+            ConviTEC.Domain.Red.Ruta ruta = Assert.Single(rutas, r => r.Id == id);
+            Assert.Equal(a, ruta.Origen);
+            Assert.Equal(b, ruta.Destino);
+            Assert.Equal(minutos, ruta.TiempoMinutos);
+            Assert.Equal(minutos, grafo.TiempoDirecto(a, b));   // No dirigido: el mismo tiempo en ambos sentidos.
+            Assert.Equal(minutos, grafo.TiempoDirecto(b, a));
+        }
+        Assert.Equal(4, grafo.CantidadSedes);
+        Assert.Equal("Liberia", grafo.ObtenerSede("LIB").UbicacionNodo);
+        Assert.Equal("Alajuela", grafo.ObtenerSede("ALA").UbicacionNodo);
+        Assert.Equal("San José", grafo.ObtenerSede("SJO").UbicacionNodo);
+        Assert.Equal("Limón", grafo.ObtenerSede("LIM").UbicacionNodo);
+    }
+
     [Fact]
     public void GrafoReal_CadaSedeTieneUbicacionYCoordenadasAproximadasEnCostaRica()
     {
