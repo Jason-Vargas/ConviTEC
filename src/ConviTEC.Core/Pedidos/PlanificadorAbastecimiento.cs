@@ -14,13 +14,15 @@ namespace ConviTEC.Core.Pedidos;
 /// Decide qué sede aporta cada producto de un pedido. <b>Estrategia</b> (por producto):
 /// <list type="number">
 /// <item><b>Primero la sede local</b>, todo lo que tenga disponible: no requiere mensajes ni esperar a otra sede.</item>
-/// <item>Lo que falte, de las <b>otras sedes alcanzables</b>, de MAYOR a menor disponibilidad (ordenadas con el
+/// <item>Lo que falte, de las <b>demás sedes</b> con datos, de MAYOR a menor disponibilidad (ordenadas con el
 /// <see cref="MergeSort"/> propio; empate → código de sede). Tomar primero de la que más tiene minimiza la cantidad de
 /// sedes participantes (menos mensajes y menos puntos de falla) y deja holgura en las sedes con poco stock.</item>
 /// <item>Si hace falta, la cantidad se <b>parte</b> entre varias sedes (líneas con distinta SedeOrigen).</item>
 /// </list>
-/// Solo participan sedes conectadas por la red con la sede receptora (la mercadería debe poder trasladarse) y de las
-/// que se tienen datos. Si la suma no alcanza para algún producto, el plan es insuficiente y explica qué falta.
+/// Cualquier sede de la que se tengan datos puede aportar, esté o no conectada por el grafo con la receptora: el
+/// enunciado supone que el traslado entre sedes se hace antes del despacho, sin tiempo ni costo, y la alcanzabilidad
+/// solo limita el DESTINO de entrega (se valida aparte, en <see cref="ServicioPedidos"/>). Si la suma no alcanza para
+/// algún producto, el plan es insuficiente y explica qué falta.
 /// </summary>
 public static class PlanificadorAbastecimiento
 {
@@ -40,13 +42,10 @@ public static class PlanificadorAbastecimiento
     /// <param name="sedeLocal">Código de la sede receptora.</param>
     /// <param name="lineas">Líneas ya validadas y sin productos repetidos.</param>
     /// <param name="disponibilidades">Disponibilidad global de cada línea (misma posición que <paramref name="lineas"/>).</param>
-    /// <param name="esSedeAlcanzable">Indica si una sede remota puede aportar (conectada por la red con la local).</param>
-    public static PlanAbastecimiento Planificar(string sedeLocal, LineaSolicitud[] lineas, DisponibilidadProducto[] disponibilidades,
-        Predicado<string> esSedeAlcanzable)
+    public static PlanAbastecimiento Planificar(string sedeLocal, LineaSolicitud[] lineas, DisponibilidadProducto[] disponibilidades)
     {
         ArgumentNullException.ThrowIfNull(lineas);
         ArgumentNullException.ThrowIfNull(disponibilidades);
-        ArgumentNullException.ThrowIfNull(esSedeAlcanzable);
         if (lineas.Length != disponibilidades.Length)
         {
             throw new ArgumentException("Debe haber una disponibilidad por cada línea.", nameof(disponibilidades));
@@ -67,10 +66,10 @@ public static class PlanificadorAbastecimiento
             int local = disponibilidad.DisponibleEn(sedeLocal);
             restante -= Tomar(sedeLocal, codigo, precio, restante, local, lineasPedido, porSede);
 
-            // 2. Otras sedes alcanzables, de mayor a menor disponibilidad.
+            // 2. Las demás sedes, de mayor a menor disponibilidad.
             if (restante > 0)
             {
-                foreach (Candidata candidata in OrdenarCandidatas(sedeLocal, disponibilidad, esSedeAlcanzable))
+                foreach (Candidata candidata in OrdenarCandidatas(sedeLocal, disponibilidad))
                 {
                     restante -= Tomar(candidata.Sede, codigo, precio, restante, candidata.Disponible, lineasPedido, porSede);
                     if (restante == 0)
@@ -82,9 +81,9 @@ public static class PlanificadorAbastecimiento
 
             if (restante > 0)
             {
-                int alcanzable = lineas[i].Cantidad - restante;
+                int disponibleEnTotal = lineas[i].Cantidad - restante;
                 faltantes.AgregarAlFinal($"{codigo} {disponibilidad.Producto.Nombre} (se piden {lineas[i].Cantidad}, " +
-                    $"hay {alcanzable} disponibles en sedes alcanzables)");
+                    $"hay {disponibleEnTotal} disponibles en las demás sedes y la local)");
             }
         }
 
@@ -125,12 +124,12 @@ public static class PlanificadorAbastecimiento
         return tomar;
     }
 
-    private static Candidata[] OrdenarCandidatas(string sedeLocal, DisponibilidadProducto disponibilidad, Predicado<string> esSedeAlcanzable)
+    private static Candidata[] OrdenarCandidatas(string sedeLocal, DisponibilidadProducto disponibilidad)
     {
         var candidatas = new ListaEnlazada<Candidata>();
         foreach (DisponibilidadSede sede in disponibilidad.ObtenerPorSede())
         {
-            if (sede.CodigoSede != sedeLocal && sede.TieneDatos && sede.Disponible > 0 && esSedeAlcanzable(sede.CodigoSede))
+            if (sede.CodigoSede != sedeLocal && sede.TieneDatos && sede.Disponible > 0)
             {
                 candidatas.AgregarAlFinal(new Candidata(sede.CodigoSede, sede.Disponible));
             }

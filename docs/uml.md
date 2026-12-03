@@ -452,7 +452,7 @@ classDiagram
     }
     class PlanificadorAbastecimiento {
         <<static>>
-        +Planificar(sedeLocal, lineas, disponibilidades, esAlcanzable) PlanAbastecimiento
+        +Planificar(sedeLocal, lineas, disponibilidades) PlanAbastecimiento
     }
     class PlanAbastecimiento {
         +bool Suficiente
@@ -867,7 +867,7 @@ sequenceDiagram
     participant RL as LIM ParticipanteReservas
 
     U->>SP: POST /api/pedidos
-    SP->>SP: validar, EsAlcanzable (BFS) y PlanificadorAbastecimiento
+    SP->>SP: validar, EsAlcanzable (BFS) solo del destino y PlanificadorAbastecimiento (cualquier sede con stock)
     SP->>SP: AgregarPedido (Reservando)
     SP->>C: ReservarAsync(id, asignaciones)
     Note over C: Las sedes se piden en paralelo. La parte local no usa mensajes

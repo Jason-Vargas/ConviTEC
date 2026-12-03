@@ -24,7 +24,7 @@ reparten por una red vial modelada como grafo. Los diagramas completos están en
 | RF-05 | Cada sede guarda sus datos en sus propios archivos JSON y los recupera al reiniciar. |
 | RF-06 | Las sedes se comunican solo por RabbitMQ y mantienen copias actualizadas del inventario ajeno. |
 | RF-07 | Se registran pedidos de uno o varios productos con un destino; se informan todos los errores de la entrada. |
-| RF-08 | El pedido se abastece primero de la sede local y luego de otras sedes alcanzables, partiendo cantidades. |
+| RF-08 | El pedido se abastece primero de la sede local y luego de cualquier otra sede con stock del inventario global (esté o no conectada por el grafo), partiendo cantidades. La alcanzabilidad solo limita el destino de entrega (RF-10). |
 | RF-09 | El stock de otras sedes se reserva en dos fases: reservar y luego confirmar, o liberar si algo falla. |
 | RF-10 | Un pedido a un destino inalcanzable se rechaza y se explica qué puede alcanzar la sede. |
 | RF-11 | La red es un grafo con matriz de adyacencia y las rutas más cortas se calculan con Dijkstra propio. |
@@ -74,8 +74,8 @@ recorrido completo puede no serlo**.
 **Inventario compartido, desperdicio y sobrestock.** Como una sede puede usar el stock de otra, no hace falta que
 todas guarden reservas grandes de cada producto, y las existencias que a una le sobran sirven para los pedidos de
 otra. Eso puede reducir el sobrestock y el desperdicio. Límites: el sistema **no modela el traslado físico** de la
-mercadería de una sede a otra (el recorrido sale de la sede que recibe el pedido y no suma ese tiempo) ni los
-vencimientos. Por eso no se puede cuantificar un ahorro neto de emisiones o de desperdicio.
+mercadería de una sede a otra: el enunciado supone que ese traslado se hace antes del despacho, sin tiempo ni costo, y
+el recorrido sale de la sede que recibe el pedido. Tampoco se modelan los vencimientos. Por eso no se puede cuantificar un ahorro neto de emisiones o de desperdicio.
 
 ---
 
@@ -249,7 +249,7 @@ Decisiones principales:
 | L-05 | Un mensaje cuyo procesamiento falla dos veces se descarta; no hay cola de mensajes muertos. |
 | L-06 | No hay autenticación en la API ni cifrado (HTTP y AMQP sin TLS); las credenciales de RabbitMQ por defecto son de desarrollo. Está pensado para una red local de confianza. |
 | L-07 | El planificador voraz no garantiza el recorrido total mínimo ni vuelve a la sede. |
-| L-08 | No se modela el traslado de mercadería entre sedes. |
+| L-08 | No se modela el traslado de mercadería entre sedes (por enunciado se hace antes del despacho, sin tiempo ni costo). Una sede aislada, como Liberia, puede abastecerse de cualquier sede. |
 | L-09 | El catálogo global se reconstruye en cada consulta, y las estadísticas viajan completas: ambos crecen con los datos. |
 | L-10 | El broker es único; si cae, no se pueden usar existencias de otras sedes hasta que vuelva. |
 
@@ -293,9 +293,9 @@ Decisiones principales:
 | RF-05 | `RepositorioSedeJsonTests.Inventario_GuardarYReiniciar_ReconstruyeIgual`, `RepositorioSedeJsonTests.Pedidos_TodosLosEstados_GuardarYReiniciar_ReconstruyeIgual`, `RepositorioSedeJsonTests.Ventas_GuardarYReiniciar_ReconstruyeIgualYEnOrden` | Aprobado |
 | RF-06 | `ProcesadorMensajesSedeTests.SincronizarAlArrancar_TodasLasSedesQuedanConLaCopiaDeLasDemas`, `ProcesadorMensajesSedeTests.ActualizacionMasViejaQueLaGuardada_SeIgnora`, `SerializadorMensajesTests.SolicitudReserva_IdaYVuelta_ConservaSobreYPayload`; PM-01, PM-02 | Aprobado |
 | RF-07 | `ServicioPedidosTests.EntradaInvalida_ReportaTodosLosErroresSinCrearPedido`, `ServicioPedidosTests.ProductosRepetidos_SeCombinanEnUnaLinea`, `ApiSedeTests.Pedido_Invalido_400ConTodosLosErroresYSinPedido` | Aprobado |
-| RF-08 | `PlanificadorAbastecimientoTests.AlcanzaConLoLocal_SoloParticipaLaSedeLocal`, `PlanificadorAbastecimientoTests.Faltante_SeTomaPrimeroDeLaSedeConMasDisponibilidad`, `ServicioPedidosTests.CantidadMayorQueLaLocal_SeParteEntreSedes` | Aprobado |
+| RF-08 | `PlanificadorAbastecimientoTests.AlcanzaConLoLocal_SoloParticipaLaSedeLocal`, `PlanificadorAbastecimientoTests.Faltante_SeTomaPrimeroDeLaSedeConMasDisponibilidad`, `ServicioPedidosTests.CantidadMayorQueLaLocal_SeParteEntreSedes`, `PlanificadorAbastecimientoTests.TodasLasSedesConDatosPuedenAportar_LaRedNoLimitaElAbastecimiento`, `ServicioPedidosTests.SedeAislada_AbasteceAOtrasSedes_ALAConDestinoHeredia_TomaStockDeLiberia`, `ServicioPedidosTests.DesdeLiberia_SePuedeAbastecerDeSedesDeOtraComponente_YEntregarEnCanas` | Aprobado |
 | RF-09 | `CoordinadorReservasTests.TodasAceptan_ReservaEnCadaSedeYConfirmarDescuenta`, `CoordinadorReservasTests.UnaSedeRechaza_ElPedidoFallaYSeLiberanLasDemas`, `ApiVariasSedesTests.PedidoQueNecesitaStockDeLimon_ReservaEnAmbasYSeSincroniza`; PM-03 | Aprobado |
-| RF-10 | `ServicioPedidosTests.DestinoInalcanzable_SeRechazaExplicandoLaComponenteYSinReservas`, `ServicioPedidosTests.DesdeLiberia_SoloSePuedeEntregarEnSuComponente`; PM-04 | Aprobado |
+| RF-10 | `ServicioPedidosTests.DestinoInalcanzable_SeRechazaExplicandoLaComponenteYSinReservas`, `ServicioPedidosTests.DesdeLiberia_SoloSePuedeEntregarEnSuComponente`, `ServicioPedidosTests.DesdeLiberia_ConDestinoLimon_SigueRechazadoPorDestinoInalcanzable_AunqueHayaStock`; PM-04 | Aprobado |
 | RF-11 | `GrafoDistribucionTests.MatrizDeAdyacencia_EsSimetricaConDiagonalCeroYSinAristaDondeNoHayRuta`, `DijkstraTests.SanJoseALimon_Son180MinutosViaCartagoParaisoTurrialba`, `DijkstraTests.TodosLosPares_CoincidenConFloydWarshall` | Aprobado |
 | RF-12 | `PlanificadorEntregasTests.Greedy_EligeSiempreElDestinoMasCercanoYRecalculaDesdeAhi`, `PlanificadorEntregasTests.PasoAPaso_RepetidoHastaTerminar_CoincideConElRecorridoCompleto`, `ApiSedeTests.Entregas_PasoAPaso_ContinuaDesdeDondeQuedo`; PM-09 | Aprobado |
 | RF-13 | `ServicioEstadisticasTests.HistorialPedidos_FiltradoPorEstado`, `ServicioEstadisticasTests.Pendientes_SoloPendienteEntrega_LosMasAntiguosPrimero`, `ApiSedeTests.Pedidos_HistorialOrdenablePorFecha` | Aprobado |

@@ -19,7 +19,7 @@ public sealed class PlanAbastecimiento
         _sedes = sedes;
     }
 
-    /// <summary>true si entre la sede local y las sedes alcanzables hay disponibilidad para todo el pedido.</summary>
+    /// <summary>true si entre la sede local y las demás sedes hay disponibilidad para todo el pedido.</summary>
     public bool Suficiente { get; }
 
     /// <summary>Qué faltó (null si es suficiente).</summary>

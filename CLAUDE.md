@@ -194,8 +194,13 @@ Orquestan todo; la API (Web) solo debe llamar a estos servicios.
 - `ServicioPedidos.RegistrarPedidoAsync(lineas, destino)`:
   1. Valida y reporta TODOS los errores (sin crear pedido ni consumir Id); combina productos repetidos.
   2. Destino inalcanzable → Cancelado con la componente ("Liberia solo puede entregar en su componente: Liberia, Cañas").
-  3. `PlanificadorAbastecimiento`: local primero; luego sedes **alcanzables** de mayor disponibilidad (MergeSort;
-     empate por código), partiendo cantidades. No alcanza → Cancelado con lo que falta.
+     **La alcanzabilidad solo valida el DESTINO de entrega** (enunciado: "Guanacaste forma un componente aislado; su sede
+     puede abastecerse del inventario global, pero sus vehículos únicamente pueden entregar en destinos alcanzables").
+  3. `PlanificadorAbastecimiento.Planificar(sedeLocal, lineas, disponibilidades)`: local primero; luego **cualquier otra
+     sede con datos y disponibilidad > 0**, esté o no conectada por el grafo, de mayor disponibilidad (MergeSort; empate
+     por código), partiendo cantidades. El enunciado supone que el traslado entre sedes se hace antes del despacho, sin
+     tiempo ni costo. No alcanza → Cancelado con lo que falta ("hay X disponibles en las demás sedes y la local").
+     La sede receptora nunca suma inventario: el pedido es una venta, no un traslado.
   4. Guarda el pedido en Reservando → `CoordinadorReservas` (si algo falla libera todo → Cancelado con motivo).
   5. Confirma en todas → **PendienteEntrega con stock ya descontado**. Confirmación no publicada → aceptado con advertencia.
   `RecuperarAsync` (al conectar): cancela y libera los pedidos que quedaron en Reservando y reenvía ConfirmarReserva de

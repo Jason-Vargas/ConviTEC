@@ -2,10 +2,13 @@ using System;
 using System.Threading.Tasks;
 using ConviTEC.Core.Mensajeria;
 using ConviTEC.Core.Mensajeria.Cargas;
+using ConviTEC.Core.Entregas;
 using ConviTEC.Core.Pedidos;
 using ConviTEC.Core.Reservas;
+using ConviTEC.Domain.Catalogo;
 using ConviTEC.Domain.Inventarios;
 using ConviTEC.Domain.Pedidos;
+using ConviTEC.Domain.Ventas;
 using ConviTEC.Tests.Mensajeria;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -148,16 +151,86 @@ public sealed class ServicioPedidosTests : IAsyncLifetime
         Assert.Contains("Liberia solo puede entregar en su componente: Liberia, Cañas", resultado.Pedido!.MotivoRechazo);
     }
 
+    /// <summary>Registra un producto que SOLO tiene la sede indicada (para saber con certeza quién debe descontar).</summary>
+    private static async Task<Producto> RegistrarProductoExclusivo(SedePrueba sede, string codigo, int cantidad)
+    {
+        var producto = new Producto(codigo, $"Producto {codigo}", "Solo en una sede", "Pruebas", 1000m);
+        await sede.Inventario.RegistrarProductoNuevoAsync(producto, cantidad);
+        return producto;
+    }
+
+    // ---------------- Abastecimiento desde el inventario GLOBAL (la red solo limita el DESTINO) ----------------
+
     [Fact]
-    public async Task DesdeLiberia_NoPuedeAbastecerseDeSedesDeOtraComponente()
+    public async Task SedeAislada_AbasteceAOtrasSedes_ALAConDestinoHeredia_TomaStockDeLiberia()
     {
         SedePrueba lib = _entorno.Sede("LIB");
-        await lib.Procesador.SincronizarAsync(); // Conoce el stock de SJO, ALA y LIM, pero no le es alcanzable.
+        await RegistrarProductoExclusivo(lib, "N100", 10); // Como P013: solo Liberia lo tiene.
+        await _entorno.SincronizarTodasAsync();
 
-        ResultadoRegistroPedido resultado = await lib.Pedidos.RegistrarPedidoAsync(Pedir(("P001", 1)), "Cañas");
+        ResultadoRegistroPedido resultado = await _ala.Pedidos.RegistrarPedidoAsync(Pedir(("N100", 3)), "Heredia");
+
+        Assert.True(resultado.Aceptado, resultado.Mensaje);
+        LineaPedido linea = Assert.Single(resultado.Pedido!.ObtenerDetalle());
+        Assert.Equal("LIB", linea.SedeOrigen);
+        Assert.Equal(new[] { "LIB" }, resultado.Pedido.ObtenerSedesParticipantes());
+        Assert.Equal(7, lib.Cantidad("N100"));       // Liberia descuenta.
+        Assert.Equal(0, lib.Reservada("N100"));
+        Assert.False(_ala.Repositorio.IntentarObtenerItem("N100", out _)); // El destino/receptora no suma inventario.
+        Assert.Equal(EstadoPedido.PendienteEntrega, _ala.Repositorio.ObtenerPedido(resultado.Pedido.Id).Estado);
+    }
+
+    [Fact]
+    public async Task DesdeLiberia_SePuedeAbastecerDeSedesDeOtraComponente_YEntregarEnCanas()
+    {
+        SedePrueba lib = _entorno.Sede("LIB");
+        await RegistrarProductoExclusivo(_sjo, "N200", 18); // Como P015: solo San José lo tiene.
+        await _entorno.SincronizarTodasAsync();
+
+        ResultadoRegistroPedido resultado = await lib.Pedidos.RegistrarPedidoAsync(Pedir(("N200", 2)), "Cañas");
+
+        Assert.True(resultado.Aceptado, resultado.Mensaje);
+        Assert.Equal("SJO", Assert.Single(resultado.Pedido!.ObtenerDetalle()).SedeOrigen);
+        Assert.Equal(16, _sjo.Cantidad("N200"));     // San José descuenta.
+        Assert.Equal(0, _sjo.Reservada("N200"));
+        Assert.False(lib.Repositorio.IntentarObtenerItem("N200", out _)); // Liberia (receptora) no suma nada.
+
+        // Los vehículos de Liberia sí entregan en su componente, y la venta queda registrada en LIB (la receptora).
+        ResultadoEntregas entrega = lib.Entregas.EjecutarRecorridoCompleto(DateTime.Now.AddMinutes(1));
+        Venta venta = Assert.Single(entrega.ObtenerVentas());
+        Assert.Equal(resultado.Pedido.Id, venta.IdPedido);
+        Assert.Equal(2000m, venta.MontoTotal);
+        Assert.Equal(65, entrega.TiempoTotalMinutos); // Liberia → Cañas.
+        Assert.Single(lib.Repositorio.ObtenerVentas());
+        Assert.Empty(_sjo.Repositorio.ObtenerVentas());
+        Assert.False(lib.Repositorio.IntentarObtenerItem("N200", out _)); // Tampoco al entregar.
+        Assert.Equal(16, _sjo.Cantidad("N200"));
+    }
+
+    [Fact]
+    public async Task DesdeLiberia_ConDestinoLimon_SigueRechazadoPorDestinoInalcanzable_AunqueHayaStock()
+    {
+        SedePrueba lib = _entorno.Sede("LIB");
+        await lib.Procesador.SincronizarAsync();
+
+        ResultadoRegistroPedido resultado = await lib.Pedidos.RegistrarPedidoAsync(Pedir(("P001", 1)), "Limón");
 
         Assert.False(resultado.Aceptado);
-        Assert.Contains("hay 0 disponibles en sedes alcanzables", resultado.Pedido!.MotivoRechazo);
+        Assert.Contains("Liberia solo puede entregar en su componente: Liberia, Cañas", resultado.Pedido!.MotivoRechazo);
+        Assert.Equal(10, _sjo.Cantidad("P001")); // Nadie reservó ni descontó.
+        Assert.Equal(0, _entorno.Red.Contar(TipoMensaje.SolicitudReserva));
+    }
+
+    [Fact]
+    public async Task PedidoQueNoAlcanzaEnElInventarioGlobal_ExplicaCuantoHayEnTotal()
+    {
+        SedePrueba lib = _entorno.Sede("LIB");
+        await lib.Procesador.SincronizarAsync();
+
+        ResultadoRegistroPedido resultado = await lib.Pedidos.RegistrarPedidoAsync(Pedir(("P001", 31)), "Cañas"); // Hay 30 en total.
+
+        Assert.False(resultado.Aceptado);
+        Assert.Contains("se piden 31, hay 30 disponibles en las demás sedes y la local", resultado.Pedido!.MotivoRechazo);
     }
 
     [Fact]

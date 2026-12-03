@@ -11,7 +11,7 @@ ordenamientos de .NET están prohibidos y el compilador lo hace cumplir. No se u
 ## Qué hace
 
 - **Inventario y catálogo global:** cada sede administra su inventario y ve la disponibilidad en todas.
-- **Pedidos:** se abastecen primero de la sede local y luego de otras sedes alcanzables, con reserva en dos fases.
+- **Pedidos:** se abastecen primero de la sede local y luego de cualquier otra sede con stock (la red solo limita el destino de entrega: Liberia puede abastecerse del inventario global, pero solo entrega en su componente), con reserva en dos fases.
 - **Entregas:** rutas más cortas con Dijkstra y planificador voraz, paso a paso o recorrido completo, dibujadas en un
   mapa.
 - **Ventas y estadísticas:** historial, producto estrella, ingresos y peores pedidos, de la sede o de toda la cadena.

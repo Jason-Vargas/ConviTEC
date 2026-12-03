@@ -28,11 +28,10 @@ public sealed class PlanificadorAbastecimientoTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    private PlanAbastecimiento Planificar(string producto, int cantidad, Func<string, bool>? alcanzable = null)
+    private PlanAbastecimiento Planificar(string producto, int cantidad)
     {
         Assert.True(_sjo.Inventario.IntentarObtenerDisponibilidad(producto, out DisponibilidadProducto? disponibilidad));
-        return PlanificadorAbastecimiento.Planificar("SJO", new[] { new LineaSolicitud(producto, cantidad) },
-            new[] { disponibilidad }, sede => alcanzable?.Invoke(sede) ?? true);
+        return PlanificadorAbastecimiento.Planificar("SJO", new[] { new LineaSolicitud(producto, cantidad) }, new[] { disponibilidad });
     }
 
     [Fact]
@@ -59,12 +58,15 @@ public sealed class PlanificadorAbastecimientoTests : IAsyncLifetime
     }
 
     [Fact]
-    public void SedesNoAlcanzables_NoParticipan()
+    public void TodasLasSedesConDatosPuedenAportar_LaRedNoLimitaElAbastecimiento()
     {
-        PlanAbastecimiento plan = Planificar("P001", 20, sede => sede != "LIM");
+        // 10 SJO + 15 LIM + 10 ALA = 35 en total; se piden 35: participan las tres.
+        Assert.True(Planificar("P001", 35).Suficiente);
 
-        Assert.Equal(new[] { "ALA", "SJO" }, plan.ObtenerSedes());
-        Assert.False(Planificar("P001", 25, sede => sede != "LIM").Suficiente);
+        // 36 supera el stock global: se rechaza explicando cuánto hay en total.
+        PlanAbastecimiento insuficiente = Planificar("P001", 36);
+        Assert.False(insuficiente.Suficiente);
+        Assert.Contains("se piden 36, hay 35 disponibles en las demás sedes y la local", insuficiente.Motivo);
     }
 
     [Fact]
@@ -81,8 +83,8 @@ public sealed class PlanificadorAbastecimientoTests : IAsyncLifetime
     [Fact]
     public void ArgumentosInvalidos_Lanzan()
     {
-        Assert.Throws<ArgumentNullException>(() => PlanificadorAbastecimiento.Planificar("SJO", null!, Array.Empty<DisponibilidadProducto>(), _ => true));
+        Assert.Throws<ArgumentNullException>(() => PlanificadorAbastecimiento.Planificar("SJO", null!, Array.Empty<DisponibilidadProducto>()));
         Assert.Throws<ArgumentException>(() => PlanificadorAbastecimiento.Planificar("SJO",
-            new[] { new LineaSolicitud("P001", 1) }, Array.Empty<DisponibilidadProducto>(), _ => true));
+            new[] { new LineaSolicitud("P001", 1) }, Array.Empty<DisponibilidadProducto>()));
     }
 }
