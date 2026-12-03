@@ -14,6 +14,24 @@ archivos. Las sedes **solo** se comunican por RabbitMQ, así que lo único que c
       └──────────────────────┘   └──────────────────────┘   └──────────────────────┘
 ```
 
+## Arranque asistido (Windows, recomendado)
+
+`iniciar.ps1` (o el acceso directo "Iniciar ConviTEC") pregunta cómo se va a ejecutar:
+
+| Modo | Qué hace en esta PC |
+|---|---|
+| **1) Local** | Docker + RabbitMQ + todas las sedes de `data/grafo.json`. |
+| **2) Broker** | Docker + RabbitMQ, muestra las IP que deben usar las otras PCs, abre el firewall (5672 y 15672; si no es administrador, imprime los comandos) y permite correr algunas sedes. |
+| **3) Sede** | Pide la IP del broker, comprueba que responda (AMQP) y levanta solo las sedes indicadas. |
+
+Al final, en cualquier modo, **verifica la red**: consulta al panel de RabbitMQ (`:15672`) qué sedes tienen un
+consumidor conectado en su cola `sede.{CODIGO}` y desde qué dirección. En los modos Broker y Sede espera a que se
+unan las sedes de las otras PCs (Enter = seguir esperando, `N` = continuar). Si el panel no es accesible desde la
+PC de sede, lo avisa y hay que mirar el indicador "RabbitMQ conectado" de cada sede.
+
+También sin preguntas: `.\iniciar.ps1 -Modo Sede -RabbitHost 192.168.1.50 -Sedes SJO,LIM`.
+Pasos manuales equivalentes, abajo.
+
 ## 1. En la PC del broker
 
 1. Instalar **Docker Desktop**.
@@ -88,6 +106,10 @@ New-NetFirewallRule -DisplayName "ConviTEC sede" -Direction Inbound -Protocol TC
 | `RabbitMQ:Usuario` / `RabbitMQ:Clave` | `convitec` / `convitec` | Credenciales. |
 | `RabbitMQ:SegundosEntreReintentos` | `5` | Espera entre intentos de conexión. |
 
+> **Nunca levante la misma sede en dos PCs:** las dos consumirían las mismas colas, RabbitMQ repartiría los mensajes
+> entre ellas y los datos quedarían inconsistentes. Con los scripts, use `-Sedes` en cada PC; el ejemplo completo
+> para dos computadoras está en el [README](../README.md#ejecutar-en-dos-pcs).
+
 ## 3. Varias sedes en la misma computadora
 
 Para probar todo en una sola PC están los scripts de la raíz del repositorio. Leen las sedes de
@@ -95,8 +117,8 @@ Para probar todo en una sola PC están los scripts de la raíz del repositorio. 
 (LIB 5101, ALA 5102, SJO 5103, LIM 5104) y sus datos en `data/<CODIGO>/`:
 
 ```powershell
-.un-sedes.ps1 -IniciarRabbit -AbrirNavegador     # Windows: una ventana por sede
-.un-sedes.ps1 -Sedes SJO,LIM                     # solo algunas sedes
+.\run-sedes.ps1 -IniciarRabbit -AbrirNavegador     # Windows: una ventana por sede
+.\run-sedes.ps1 -Sedes SJO,LIM                     # solo algunas sedes
 ```
 
 ```bash
@@ -107,7 +129,7 @@ Para probar todo en una sola PC están los scripts de la raíz del repositorio. 
 En Windows también se puede arrancar y apagar **todo** con doble clic: `iniciar.ps1` (Docker Desktop, RabbitMQ,
 `run-sedes.ps1` y una pestaña por sede cuando cada una responde) y `detener.ps1` (cierra las sedes y ejecuta
 `docker compose down`). `crear-accesos.ps1` deja los accesos directos en el escritorio. Ver la sección
-"Arranque rápido en Windows" del [README](../README.md).
+"Arranque con doble clic en Windows" del [README](../README.md).
 
 Sin los scripts, en cuatro terminales:
 
@@ -135,7 +157,7 @@ dotnet run --project src/ConviTEC.Web -- --sede LIM --puerto 5104
 |---|---|---|
 | `convitec.directo` | exchange *direct* | Mensajes dirigidos; routing key = código de sede. |
 | `sede.{CODIGO}` | cola durable | Solicitudes, respuestas y confirmaciones o liberaciones de reservas para esa sede. |
-| `convitec.broadcast` | exchange *fanout* | Actualizaciones de inventario y solicitudes de sincronización. |
+| `convitec.broadcast` | exchange *fanout* | Actualizaciones de inventario y de estadísticas (ventas y pedidos entregados) y solicitudes de sincronización. |
 | `sede.{CODIGO}.difusion` | cola durable | Copia de cada difusión para esa sede. |
 
 Las colas son durables y los mensajes persistentes: si una sede está apagada, sus mensajes la esperan y los

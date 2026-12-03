@@ -60,12 +60,14 @@ Directory.Build.props       -> net8.0, nullable, sin ImplicitUsings, analizador 
 BannedSymbols.txt           -> APIs prohibidas (reglas 1 y 2)
 docker-compose.yml          -> RabbitMQ con panel web (usuario convitec/convitec)
 docs/despliegue.md          -> cómo correr las sedes en varias computadoras
+docs/uml.md                 -> diagramas Mermaid (clases por capa, arquitectura, secuencias)
+docs/diseno.md              -> diseño DI1–DI4: requerimientos, alternativas, comparativa, validación y limitaciones
 run-sedes.ps1 / run-sedes.sh -> levantan todas (o algunas) sedes en esta PC; leen las sedes de data/grafo.json
 iniciar.ps1 / detener.ps1   -> Windows, doble clic: Docker + RabbitMQ + sedes (reusa run-sedes.ps1 -PassThru) / apagar todo
 crear-accesos.ps1           -> accesos directos "Iniciar/Detener ConviTEC" en el escritorio (rutas absolutas calculadas)
-README.md                   -> presentación y "Arranque rápido en Windows"
+README.md                   -> presentación y "Arranque con doble clic en Windows"
 src/
-  ConviTEC.DataStructures   -> estructuras propias (listas, pilas, colas, heap, tabla hash, grafo...). Sin dependencias.
+  ConviTEC.DataStructures   -> estructuras propias (listas, pila, cola, AVL, montículo, MergeSort, QuickSort; el grafo está en Core.Red). Sin dependencias.
   ConviTEC.Domain           -> entidades (Sede, Producto, Existencia, Ruta, ...). -> DataStructures
   ConviTEC.Core             -> servicios de negocio, grafo de sedes, Dijkstra, estadísticas.
                                Define las INTERFACES de persistencia y mensajería. -> DataStructures, Domain
@@ -80,7 +82,8 @@ data/
     catalogo.json           -> 16 productos
     inventarios/inventario-<CODIGO>.json -> inventario inicial por sede
   <CODIGO>/                 -> datos de la sede en tiempo de ejecución (ignorado por git)
-    inventario.json (existencias + reservas + mensajes procesados), pedidos.json, ventas.json, inventario_global.json
+    inventario.json (existencias + reservas + mensajes procesados), pedidos.json, ventas.json, inventario_global.json,
+    estadisticas_global.json (copias de las estadísticas de las demás sedes, recibidas por mensajes)
 ```
 
 Dirección de dependencias: `Web -> {Persistence, Messaging} -> Core -> Domain -> DataStructures`.
@@ -122,7 +125,7 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
 - En memoria: inventario = AVL por código de producto; pedidos = AVL por Id; ventas = `ListaEnlazada`;
   inventario global = AVL por código de sede.
 - Cada operación que modifica datos se guarda en el momento (archivo temporal + renombrar). Si falla, lanza
-  `ErrorPersistenciaException` y revierte el cambio en memoria. Los objetos devueltos son las instancias
+  `ErrorPersistenciaException` y revierte el cambio en memoria. (Excepción: los pedidos se mutan antes de guardar; ver L-03 en `docs/diseno.md`.) Los objetos devueltos son las instancias
   vivas: tras mutarlos (`item.Reservar`, `pedido.Confirmar`) hay que llamar `GuardarItem(s)` / `ActualizarPedido`.
 - Ids de pedido: `{SEDE}-NNNN` con consecutivo persistido (`GenerarIdPedido`); nunca reutiliza un Id existente.
 - Carga tolerante: si un archivo falta, se inicializa (inventario desde la semilla, lo demás vacío). Si está vacío
@@ -159,7 +162,14 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
   Carga tipada (`Core.Mensajeria.Cargas`). `SerializadorMensajes` (Messaging) lo convierte a JSON; un mensaje mal
   formado se registra y se descarta.
 - Tipos: SolicitudReserva, RespuestaReserva, ConfirmarReserva, LiberarReserva, ActualizacionInventario (instantánea
-  completa del disponible), SolicitudSincronizacion (al conectar).
+  completa del disponible), SolicitudSincronizacion (al conectar), ActualizacionEstadisticas (instantánea completa de
+  ingresos por producto y pedidos entregados; siempre al FINAL del enum para no alterar los valores existentes).
+- **Estadísticas globales por mensajes** (mismo patrón que el inventario global; requerimiento 14: ninguna sede lee
+  archivos de otra): `SincronizadorEstadisticas` (Core.Estadisticas) publica la instantánea propia (al conectar en
+  `SincronizarAsync`, al responder una `SolicitudSincronizacion` —solo a quien la pidió— y tras cada entrega que genera
+  ventas: lo llama `EndpointsEntregas`) y recibe las ajenas: ignora las más viejas que la guardada, nunca guarda la propia
+  sede, omite con advertencia registros inválidos o repetidos (`EstadisticasSede.Desde`). `ProcesadorMensajesSede` lo
+  recibe como parámetro opcional (`null` = la sede no intercambia estadísticas).
 - **Regla de propiedad**: solo `ParticipanteReservas` modifica el inventario local (con un `SemaphoreSlim`, para que
   dos pedidos no reserven el mismo stock) y difunde la instantánea tras cada cambio. Las demás sedes solo
   actualizan su copia (`inventario_global.json`) en `ProcesadorMensajesSede`; ignoran actualizaciones más viejas.
@@ -201,6 +211,14 @@ Orquestan todo; la API (Web) solo debe llamar a estos servicios.
   peores pedidos (₡ / min de tramo, MergeSort ascendente, empate → más antiguo y luego Id). **Tiempo 0** (entrega en la
   propia sede): rendimiento indefinido (`null`), fuera del ranking y reportado aparte en `ObtenerSinTraslado()`.
   Solo cuenta pedidos con `SedeReceptora` = la sede (el repositorio guarda también pedidos ajenos en los que participa).
+- `ServicioEstadisticasGlobales` (`Core.Estadisticas`): combina el resumen local (`ServicioEstadisticas`) con las copias
+  remotas de `IRepositorioEstadisticasGlobales` (Core.Persistencia; impl. `RepositorioEstadisticasGlobalesJson`, AVL por
+  código de sede, mismas carga tolerante y escritura atómica que el resto). Producto estrella global e ingresos por producto
+  (AVL por código de producto + MergeSort; cada producto trae su desglose `AporteSede` por sede; empate → todos, por código;
+  sin ventas → resultado explícito) y peores pedidos de toda la cadena (₡/min; empate → más antiguo, sede e Id; tiempo 0 →
+  aparte). Cada resultado trae la **cobertura** (`CoberturaSede` por cada sede de `grafo.json`: si hay datos y la fecha de la
+  última actualización). `CrearInstantaneaLocal()` es lo que se difunde (`EstadisticasSede`: ingresos + `PedidoEntregadoSede`).
+  Las copias remotas dejan de crecer si una sede se apaga: sus cifras quedan como la última instantánea recibida.
 
 ## API y frontend (`ConviTEC.Web`)
 
@@ -212,7 +230,9 @@ Orquestan todo; la API (Web) solo debe llamar a estos servicios.
   `POST /api/pedidos`, `GET /api/pedidos?estado=&orden=asc|desc`, `/api/pedidos/pendientes`, `/api/entregas/siguiente?desde=&acumulado=`,
   `/api/entregas/plan`, `POST /api/entregas/entregar-siguiente` (cuerpo opcional `{desde, tiempoAcumulado}`),
   `POST /api/entregas/recorrido-completo`, `/api/ventas?orden=`, `/api/estadisticas/producto-estrella`,
-  `/api/estadisticas/ingresos-por-producto`, `/api/estadisticas/peores-pedidos?n=5`.
+  `/api/estadisticas/ingresos-por-producto`, `/api/estadisticas/peores-pedidos?n=5`; globales (toda la cadena, cada
+  respuesta con `cobertura[]` y `notaCobertura`, p. ej. "Sin datos de: LIB"): `/api/estadisticas/global/producto-estrella`,
+  `/api/estadisticas/global/ingresos-por-producto` y `/api/estadisticas/global/peores-pedidos?n=5`.
 - `POST /api/pedidos` responde siempre `ResultadoPedidoDto`: **201** aceptado · **400** inválido (no se crea) ·
   **422** rechazado por negocio (queda Cancelado con motivo).
 - Errores: `ManejadorErroresApi` (middleware) traduce excepciones a `ErrorDto {estado, error, detalles[]}`:
@@ -224,7 +244,9 @@ Orquestan todo; la API (Web) solo debe llamar a estos servicios.
 - Frontend (`wwwroot`, JS vanilla en módulos): `js/api.js` (fetch + `ErrorApi`), `js/grafo.js` (SVG; posiciones por
   fuerzas deterministas, una franja por componente conexa y rotación por eje principal; no hay coordenadas en
   grafo.json), `js/app.js` (pestañas por `#hash`, catálogo global refrescado cada 5 s con celdas que cambian
-  resaltadas, estado del recorrido en `sessionStorage`). Todo texto de la API se escapa (`esc`).
+  resaltadas, estado del recorrido en `sessionStorage`). Todo texto de la API se escapa (`esc`). La pestaña "Ventas y
+  estadísticas" tiene un selector `.segmentado` "Esta sede | Global": en Global muestra ingresos de la cadena, producto estrella
+  global, desglose por sede, peores pedidos con columna Sede y la nota de cobertura; el historial de ventas es siempre local.
 
 ## Configuración por sede
 
@@ -249,7 +271,7 @@ dotnet test ConviTEC.sln
 docker compose up -d                                              # RabbitMQ local
 dotnet run --project src/ConviTEC.Web --launch-profile Liberia    # una sede
 dotnet run --project src/ConviTEC.Web -- --sede SJO --puerto 5103 --rabbit 192.168.1.50   # atajos (otra PC)
-.un-sedes.ps1 -IniciarRabbit -AbrirNavegador                    # todas las sedes en esta PC (Windows, una ventana c/u)
+.\run-sedes.ps1 -IniciarRabbit -AbrirNavegador                    # todas las sedes en esta PC (Windows, una ventana c/u)
 ./run-sedes.sh --iniciar-rabbit                                   # ídem en bash (logs/<SEDE>.log, Ctrl+C detiene)
 powershell -ExecutionPolicy Bypass -File .\iniciar.ps1            # todo (abre Docker Desktop si hace falta); -SinPausa -SinNavegador
 powershell -ExecutionPolicy Bypass -File .\detener.ps1            # cierra solo procesos de src\ConviTEC.Web\bin\ + compose down

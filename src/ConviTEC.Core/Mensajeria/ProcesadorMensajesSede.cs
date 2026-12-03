@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using ConviTEC.Core.Estadisticas;
 using ConviTEC.Core.Mensajeria.Cargas;
 using ConviTEC.Core.Persistencia;
 using ConviTEC.Core.Reservas;
@@ -19,7 +20,8 @@ namespace ConviTEC.Core.Mensajeria;
 /// <item>ConfirmarReserva / LiberarReserva → participante (idempotente por IdMensaje y por estado).</item>
 /// <item>ActualizacionInventario de OTRA sede → reemplaza la copia de esa sede en el inventario global
 /// (se ignoran las más viejas que la guardada).</item>
-/// <item>SolicitudSincronizacion de otra sede → le responde con la instantánea del inventario local.</item>
+/// <item>ActualizacionEstadisticas de OTRA sede → guarda su copia de estadísticas (ventas y pedidos entregados).</item>
+/// <item>SolicitudSincronizacion de otra sede → le responde con la instantánea del inventario local y con sus estadísticas.</item>
 /// </list>
 /// <para>
 /// Errores: los mensajes con datos inválidos se registran en el log y se descartan (no se relanza la excepción, para que
@@ -34,10 +36,13 @@ public sealed class ProcesadorMensajesSede
     private readonly GestorRespuestasPendientes _gestor;
     private readonly IBusMensajes _bus;
     private readonly ILogger<ProcesadorMensajesSede> _logger;
+    private readonly SincronizadorEstadisticas? _estadisticas;
 
     public ProcesadorMensajesSede(IRepositorioSede repositorio, ParticipanteReservas participante,
-        GestorRespuestasPendientes gestor, IBusMensajes bus, ILogger<ProcesadorMensajesSede> logger)
+        GestorRespuestasPendientes gestor, IBusMensajes bus, ILogger<ProcesadorMensajesSede> logger,
+        SincronizadorEstadisticas? estadisticas = null)
     {
+        _estadisticas = estadisticas;   // Opcional: sin él la sede no intercambia estadísticas globales.
         _repositorio = repositorio ?? throw new ArgumentNullException(nameof(repositorio));
         _participante = participante ?? throw new ArgumentNullException(nameof(participante));
         _gestor = gestor ?? throw new ArgumentNullException(nameof(gestor));
@@ -51,12 +56,16 @@ public sealed class ProcesadorMensajesSede
     public void Conectar() => _bus.EstablecerManejador(ProcesarAsync);
 
     /// <summary>
-    /// Al arrancar (o al reconectar): publica el inventario propio y pide a todas las sedes el suyo.
+    /// Al arrancar (o al reconectar): publica el inventario y las estadísticas propios y pide a todas las sedes lo suyo.
     /// Mejor esfuerzo: sin broker solo se registra la advertencia.
     /// </summary>
     public async Task SincronizarAsync(CancellationToken cancelacion = default)
     {
         await _participante.PublicarInventarioAsync(null, cancelacion).ConfigureAwait(false);
+        if (_estadisticas is not null)
+        {
+            await _estadisticas.PublicarAsync(null, cancelacion).ConfigureAwait(false);
+        }
         try
         {
             await _bus.PublicarAsync(MensajeSede.Crear(CodigoSede, null, new SolicitudSincronizacionCarga()), cancelacion)
@@ -105,8 +114,15 @@ public sealed class ProcesadorMensajesSede
                 case ActualizacionInventarioCarga actualizacion:
                     ActualizarCopiaRemota(mensaje, actualizacion);
                     break;
+                case ActualizacionEstadisticasCarga estadisticas:
+                    _estadisticas?.Recibir(mensaje, estadisticas);
+                    break;
                 case SolicitudSincronizacionCarga:
                     await _participante.PublicarInventarioAsync(mensaje.SedeOrigen, cancelacion).ConfigureAwait(false);
+                    if (_estadisticas is not null)
+                    {
+                        await _estadisticas.PublicarAsync(mensaje.SedeOrigen, cancelacion).ConfigureAwait(false);
+                    }
                     break;
                 default:
                     _logger.LogWarning("Mensaje {Mensaje} con carga no soportada; se descarta.", mensaje);

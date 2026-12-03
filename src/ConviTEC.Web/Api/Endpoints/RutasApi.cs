@@ -16,6 +16,7 @@ public static class RutasApi
         EndpointsPedidos.Mapear(rutas);
         EndpointsEntregas.Mapear(rutas);
         EndpointsEstadisticas.Mapear(rutas);
+        EndpointsEstadisticasGlobales.Mapear(rutas);
 
         // Cualquier otra petición /api/... llega aquí: se responde en JSON con el motivo real.
         rutas.Map("/api/{**resto}", (HttpContext contexto, EndpointDataSource fuente) => ResponderNoAtendida(contexto, fuente));

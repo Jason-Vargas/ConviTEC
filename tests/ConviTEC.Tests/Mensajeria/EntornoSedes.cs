@@ -31,14 +31,17 @@ internal sealed class SedePrueba
         Gestor = new GestorRespuestasPendientes();
         Participante = new ParticipanteReservas(repositorio, bus, NullLogger<ParticipanteReservas>.Instance);
         Coordinador = new CoordinadorReservas(bus, Participante, Gestor, plazo, NullLogger<CoordinadorReservas>.Instance);
-        Procesador = new ProcesadorMensajesSede(repositorio, Participante, Gestor, bus, NullLogger<ProcesadorMensajesSede>.Instance);
+        Estadisticas = new ServicioEstadisticas(repositorio);
+        RepositorioEstadisticas = new RepositorioEstadisticasGlobalesJson(codigo, Path.GetDirectoryName(repositorio.DirectorioSede)!);
+        Globales = new ServicioEstadisticasGlobales(Estadisticas, RepositorioEstadisticas, grafo);
+        Sincronizador = new SincronizadorEstadisticas(Globales, RepositorioEstadisticas, bus, NullLogger<SincronizadorEstadisticas>.Instance);
+        Procesador = new ProcesadorMensajesSede(repositorio, Participante, Gestor, bus, NullLogger<ProcesadorMensajesSede>.Instance, Sincronizador);
         Procesador.Conectar();
 
         Inventario = new ServicioInventario(repositorio, Participante, grafo);
         Pedidos = CrearServicioPedidos(Coordinador);
         Entregas = new ServicioEntregas(repositorio, grafo, new PlanificadorEntregas(grafo), Inventario,
             NullLogger<ServicioEntregas>.Instance);
-        Estadisticas = new ServicioEstadisticas(repositorio);
     }
 
     public string Codigo { get; }
@@ -53,6 +56,9 @@ internal sealed class SedePrueba
     public ServicioPedidos Pedidos { get; }
     public ServicioEntregas Entregas { get; }
     public ServicioEstadisticas Estadisticas { get; }
+    public RepositorioEstadisticasGlobalesJson RepositorioEstadisticas { get; }
+    public ServicioEstadisticasGlobales Globales { get; }
+    public SincronizadorEstadisticas Sincronizador { get; }
 
     /// <summary>Servicio de pedidos con otro coordinador (p. ej. con plazo corto para probar sedes que no responden).</summary>
     public ServicioPedidos CrearServicioPedidos(CoordinadorReservas coordinador) =>

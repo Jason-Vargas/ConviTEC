@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using ConviTEC.Core.Entregas;
+using ConviTEC.Core.Estadisticas;
 using ConviTEC.Core.Inventario;
 using ConviTEC.Core.Red;
 using ConviTEC.DataStructures.Arboles;
@@ -51,7 +52,8 @@ public static class EndpointsEntregas
         });
 
         rutas.MapPost("/api/entregas/entregar-siguiente", async (HttpRequest peticion, ServicioEntregas entregas,
-            GrafoDistribucion red, ServicioInventario inventario, CancellationToken cancelacion) =>
+            GrafoDistribucion red, ServicioInventario inventario, SincronizadorEstadisticas estadisticas,
+            CancellationToken cancelacion) =>
         {
             SolicitudEntregaDto? solicitud = await LeerCuerpoOpcionalAsync(peticion, cancelacion);
             string origen = ValidarUbicacion(solicitud?.Desde, red, entregas.UbicacionSede);
@@ -62,12 +64,26 @@ public static class EndpointsEntregas
             }
 
             ResultadoEntregas resultado = entregas.EjecutarSiguienteEntrega(DateTime.Now.AddMinutes(-previo), origen, previo);
+            await PublicarEstadisticasSiHuboVentasAsync(resultado, estadisticas);
             return Results.Ok(Resultado(resultado, inventario, recorridoCompleto: false));
         });
 
-        rutas.MapPost("/api/entregas/recorrido-completo", (ServicioEntregas entregas, ServicioInventario inventario) =>
-            Results.Ok(Resultado(entregas.EjecutarRecorridoCompleto(DateTime.Now), inventario, recorridoCompleto: true)));
+        rutas.MapPost("/api/entregas/recorrido-completo", async (ServicioEntregas entregas, ServicioInventario inventario,
+            SincronizadorEstadisticas estadisticas) =>
+        {
+            ResultadoEntregas resultado = entregas.EjecutarRecorridoCompleto(DateTime.Now);
+            await PublicarEstadisticasSiHuboVentasAsync(resultado, estadisticas);
+            return Results.Ok(Resultado(resultado, inventario, recorridoCompleto: true));
+        });
     }
+
+    /// <summary>
+    /// Tras entregar pedidos (que generan ventas) difunde las estadísticas actualizadas a las demás sedes. Mejor esfuerzo:
+    /// si no hay broker la entrega ya quedó guardada y la siguiente publicación (o la sincronización) lo corrige. No se
+    /// enlaza al cierre de la petición: la entrega ya ocurrió y la difusión debe completarse.
+    /// </summary>
+    private static Task PublicarEstadisticasSiHuboVentasAsync(ResultadoEntregas resultado, SincronizadorEstadisticas estadisticas) =>
+        resultado.ObtenerVentas().Length > 0 ? estadisticas.PublicarAsync(null, CancellationToken.None) : Task.CompletedTask;
 
     /// <summary>
     /// El cuerpo es opcional (sin cuerpo = parte de la sede). Se lee a mano porque, con un parámetro de cuerpo, ASP.NET

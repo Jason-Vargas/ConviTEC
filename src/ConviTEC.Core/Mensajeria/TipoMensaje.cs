@@ -20,4 +20,7 @@ public enum TipoMensaje
 
     /// <summary>Al arrancar, una sede pide a todas su inventario.</summary>
     SolicitudSincronizacion,
+
+    /// <summary>Sede → todas (difusión) o → una (respuesta a sincronización): sus ingresos por producto y pedidos entregados.</summary>
+    ActualizacionEstadisticas,
 }

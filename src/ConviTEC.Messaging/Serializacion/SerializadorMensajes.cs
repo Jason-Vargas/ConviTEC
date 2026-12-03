@@ -118,6 +118,7 @@ public static class SerializadorMensajes
                 TipoMensaje.LiberarReserva => payload.Deserialize<LiberarReservaCarga>(Opciones),
                 TipoMensaje.ActualizacionInventario => payload.Deserialize<ActualizacionInventarioCarga>(Opciones),
                 TipoMensaje.SolicitudSincronizacion => payload.Deserialize<SolicitudSincronizacionCarga>(Opciones),
+                TipoMensaje.ActualizacionEstadisticas => payload.Deserialize<ActualizacionEstadisticasCarga>(Opciones),
                 _ => null,
             };
             return carga ?? throw new MensajeMalFormadoException($"Payload vacío para {tipo}.");
