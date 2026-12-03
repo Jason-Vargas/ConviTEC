@@ -31,22 +31,7 @@ function Write-Paso([string]$texto) { Write-Host ""; Write-Host "==> $texto" -Fo
 function Write-Bien([string]$texto) { Write-Host "    $texto" -ForegroundColor Green }
 function Write-Nota([string]$texto) { Write-Host "    $texto" -ForegroundColor Yellow }
 
-# Igual que en iniciar.ps1: cliente docker del PATH o el que instala Docker Desktop.
-function Get-Docker {
-    $comando = Get-Command docker -ErrorAction SilentlyContinue
-    if ($comando) { return $comando.Source }
-    $instalado = Join-Path $env:ProgramFiles "Docker\Docker\resources\bin\docker.exe"
-    if (Test-Path -LiteralPath $instalado) { return $instalado }
-    return $null
-}
-
-function Test-DockerEngine([string]$docker) {
-    $anterior = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try { $null | & $docker info *> $null; return ($LASTEXITCODE -eq 0) }
-    catch { return $false }
-    finally { $ErrorActionPreference = $anterior }
-}
+. (Join-Path $PSScriptRoot "lib-convitec.ps1")   # Get-Docker, Test-DockerEngine y utilidades de las sedes en Docker.
 
 # ¿El texto (línea de comandos o ruta del ejecutable) apunta a la carpeta bin de ConviTEC.Web de ESTE proyecto?
 # run-sedes.ps1 arma rutas con '/' y '\' mezcladas, por eso se normalizan antes de comparar.
@@ -61,7 +46,7 @@ try {
     Write-Host "ConviTEC - apagado completo ($PSScriptRoot)" -ForegroundColor White
 
     # ------------------------------------------------------------------ 1. Sedes
-    Write-Paso "Paso 1/2: cerrando las sedes de ConviTEC..."
+    Write-Paso "Paso 1/3: cerrando las sedes de ConviTEC (procesos de Windows)..."
     $procesos = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID })
     $servidores = @($procesos | Where-Object {
         ($_.Name -ieq "dotnet.exe" -and (Test-EsDeConviTEC $_.CommandLine)) -or
@@ -98,9 +83,28 @@ try {
         if ($siguen.Count -gt 0) { throw "No se pudieron cerrar los procesos $($siguen -join ', '). Ciérralos desde el Administrador de tareas." }
     }
 
-    # ------------------------------------------------------------------ 2. RabbitMQ
-    Write-Paso "Paso 2/2: deteniendo RabbitMQ (docker compose down)..."
+    # ------------------------------------------------------------------ 2. Sedes en Docker
+    Write-Paso "Paso 2/3: quitando los contenedores de las sedes (Docker)..."
     $docker = Get-Docker
+    if (-not $docker -or -not (Test-DockerEngine $docker)) {
+        Write-Nota "Docker no está disponible: no hay contenedores de sedes que quitar."
+    } else {
+        # Contenedores de sedes y de compilación creados por iniciar.ps1 (etiqueta convitec.rol).
+        $ids = Invoke-DockerTexto $docker @("ps", "-a", "-q", "--filter", "label=convitec.rol")
+        $nombres = Invoke-DockerTexto $docker @("ps", "-a", "--filter", "label=convitec.rol", "--format", "{{.Names}}")
+        $lista = @($ids.Texto -split "\s+" | Where-Object { $_ })
+        if ($lista.Count -eq 0) {
+            Write-Bien "No había contenedores de sedes de ConviTEC."
+        } else {
+            $quitar = Invoke-DockerTexto $docker (@("rm", "-f") + $lista)
+            if ($quitar.Codigo -ne 0) { throw "No se pudieron quitar los contenedores de las sedes: $($quitar.Texto)" }
+            Write-Bien "Contenedores quitados: $(($nombres.Texto -split "`n" | Where-Object { $_ }) -join ', ')."
+        }
+        if (Test-Path -LiteralPath $script:ArchivoComposeSedes) { Remove-Item -LiteralPath $script:ArchivoComposeSedes -Force -ErrorAction SilentlyContinue }
+    }
+
+    # ------------------------------------------------------------------ 3. RabbitMQ
+    Write-Paso "Paso 3/3: deteniendo RabbitMQ (docker compose down)..."
     if (-not $docker) {
         Write-Nota "Docker no está instalado: no hay RabbitMQ que detener."
     } elseif (-not (Test-DockerEngine $docker)) {

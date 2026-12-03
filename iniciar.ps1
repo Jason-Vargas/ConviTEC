@@ -47,6 +47,8 @@ param(
     [string]$UsuarioRabbit = "convitec",
     [string]$ClaveRabbit = "convitec",
     [int]$EsperaConexionSegundos = 60,
+    [switch]$Docker,
+    [switch]$SinDocker,
     [switch]$SinPausa,
     [switch]$SinNavegador
 )
@@ -55,6 +57,8 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"   # Sin barras de progreso de Invoke-RestMethod (y más rápido en PS 5.1).
 Set-Location -LiteralPath $PSScriptRoot    # Un acceso directo puede arrancar en cualquier carpeta.
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $Host.UI.RawUI.WindowTitle = "Iniciar ConviTEC" } catch { }
+
+. (Join-Path $PSScriptRoot "lib-convitec.ps1")   # Docker, Smart App Control y sedes en contenedores (compartido con detener.ps1 y probar.ps1).
 
 $PuertoAmqp = 5672            # docker-compose.yml: "5672:5672"
 $PuertoPanel = 15672          # docker-compose.yml: "15672:15672"
@@ -73,25 +77,6 @@ function Read-Texto([string]$pregunta, [string]$porDefecto = "") {
     $respuesta = Read-Host "$pregunta$sufijo"
     if ([string]::IsNullOrWhiteSpace($respuesta)) { return $porDefecto }
     return $respuesta.Trim()
-}
-
-# Ruta del cliente docker: el del PATH o el que instala Docker Desktop (por si el PATH aún no se actualizó).
-function Get-Docker {
-    $comando = Get-Command docker -ErrorAction SilentlyContinue
-    if ($comando) { return $comando.Source }
-    $instalado = Join-Path $env:ProgramFiles "Docker\Docker\resources\bin\docker.exe"
-    if (Test-Path -LiteralPath $instalado) { return $instalado }
-    return $null
-}
-
-# "docker info" devuelve 0 solo si el engine responde. En PS 5.1 la salida de error de un programa externo con
-# ErrorActionPreference = Stop se vuelve una excepción, por eso se baja a Continue mientras corre.
-function Test-DockerEngine([string]$docker) {
-    $anterior = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try { $null | & $docker info *> $null; return ($LASTEXITCODE -eq 0) }
-    catch { return $false }
-    finally { $ErrorActionPreference = $anterior }
 }
 
 # Un puerto publicado por Docker acepta TCP aunque RabbitMQ todavía no esté escuchando dentro del contenedor.
@@ -178,14 +163,47 @@ function Get-EstadoSedesEnBroker([object[]]$declaradas, [object[]]$consumidores)
     return $estado
 }
 
+# Verifica que Docker esté instalado y su engine corriendo (abre Docker Desktop si hace falta). Devuelve la ruta de docker.
+function Assert-DockerListo {
+    Write-Paso "verificando que Docker esté corriendo..."
+    $dockerExe = Get-Docker
+    if (-not $dockerExe) {
+        throw "No se encontró Docker. Instala Docker Desktop (https://www.docker.com/products/docker-desktop/) y vuelve a intentarlo."
+    }
+    if (Test-DockerEngine $dockerExe) {
+        Write-Bien "Docker ya estaba corriendo."
+    } else {
+        $dockerDesktop = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
+        if (-not (Test-Path -LiteralPath $dockerDesktop)) {
+            throw "Docker no está corriendo y no se encontró '$dockerDesktop'. Abre Docker Desktop manualmente y vuelve a intentarlo."
+        }
+        if (Get-Process -Name "Docker Desktop" -ErrorAction SilentlyContinue) {
+            Write-Nota "Docker Desktop está abierto pero su engine todavía no responde; esperando..."
+        } else {
+            Write-Nota "Docker no está corriendo: abriendo Docker Desktop..."
+            Start-Process -FilePath $dockerDesktop | Out-Null
+        }
+        Write-Host "    Esperando al engine de Docker (máximo $LimiteDockerSegundos s)" -NoNewline
+        $reloj = [Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-DockerEngine $dockerExe)) {
+            if ($reloj.Elapsed.TotalSeconds -ge $LimiteDockerSegundos) {
+                Write-Host ""
+                throw "Docker no respondió en $LimiteDockerSegundos segundos. Abre Docker Desktop, espera a que indique 'Engine running' (acepta cualquier aviso que muestre) y vuelve a ejecutar este script."
+            }
+            Write-Host "." -NoNewline
+            Start-Sleep -Seconds 3
+        }
+        Write-Host ""
+        Write-Bien "Docker respondió después de $([int]$reloj.Elapsed.TotalSeconds) s."
+    }
+    return $dockerExe
+}
+
 $codigoSalida = 0
 try {
     Write-Host "ConviTEC - arranque ($PSScriptRoot)" -ForegroundColor White
 
     # ------------------------------------------------------------------ requisitos
-    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-        throw "No se encontró el SDK de .NET 8 (comando 'dotnet'). Instálalo desde https://dotnet.microsoft.com/download/dotnet/8.0 y vuelve a intentarlo."
-    }
     $archivoGrafo = Join-Path $PSScriptRoot "data\grafo.json"
     if (-not (Test-Path -LiteralPath $archivoGrafo)) { throw "No se encontró $archivoGrafo." }
     $declaradas = @((Get-Content -Raw -Encoding UTF8 -LiteralPath $archivoGrafo | ConvertFrom-Json).sedes)
@@ -254,45 +272,38 @@ try {
         $hostBroker = $RabbitHost.Trim()
     }
 
-    # ------------------------------------------------------------------ Docker + RabbitMQ (Local y Broker)
-    if ($Modo -ne "Sede") {
-        Write-Paso "verificando que Docker esté corriendo..."
-        $docker = Get-Docker
-        if (-not $docker) {
-            throw "No se encontró Docker. Instala Docker Desktop (https://www.docker.com/products/docker-desktop/) y vuelve a intentarlo."
-        }
-        if (Test-DockerEngine $docker) {
-            Write-Bien "Docker ya estaba corriendo."
-        } else {
-            $dockerDesktop = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
-            if (-not (Test-Path -LiteralPath $dockerDesktop)) {
-                throw "Docker no está corriendo y no se encontró '$dockerDesktop'. Abre Docker Desktop manualmente y vuelve a intentarlo."
-            }
-            if (Get-Process -Name "Docker Desktop" -ErrorAction SilentlyContinue) {
-                Write-Nota "Docker Desktop está abierto pero su engine todavía no responde; esperando..."
-            } else {
-                Write-Nota "Docker no está corriendo: abriendo Docker Desktop..."
-                Start-Process -FilePath $dockerDesktop | Out-Null
-            }
-            Write-Host "    Esperando al engine de Docker (máximo $LimiteDockerSegundos s)" -NoNewline
-            $reloj = [Diagnostics.Stopwatch]::StartNew()
-            while (-not (Test-DockerEngine $docker)) {
-                if ($reloj.Elapsed.TotalSeconds -ge $LimiteDockerSegundos) {
-                    Write-Host ""
-                    throw "Docker no respondió en $LimiteDockerSegundos segundos. Abre Docker Desktop, espera a que indique 'Engine running' (acepta cualquier aviso que muestre) y vuelve a ejecutar este script."
-                }
-                Write-Host "." -NoNewline
-                Start-Sleep -Seconds 3
-            }
+    # ------------------------------------------------------------------ ¿Las sedes van en Docker?
+    # Con Smart App Control ACTIVADO, Windows bloquea las DLL recién compiladas (0x800711C7): las sedes se ejecutan entonces en
+    # contenedores Linux, que no controla. No hace falta (ni se intenta) cambiar la seguridad de Windows.
+    $usarDocker = $false
+    $dockerExe = $null
+    if ($sedesAqui.Count -gt 0) {
+        if ($Docker) {
+            $usarDocker = $true
+            Write-Nota "Se pidió ejecutar las sedes en contenedores Docker."
+        } elseif (-not $SinDocker -and (Test-SmartAppControlActivo)) {
+            $usarDocker = $true
             Write-Host ""
-            Write-Bien "Docker respondió después de $([int]$reloj.Elapsed.TotalSeconds) s."
+            Write-Nota "Smart App Control de Windows está ACTIVADO: bloquea las DLL recién compiladas (error 0x800711C7)."
+            Write-Nota "Por eso las sedes de esta PC se ejecutarán en contenedores Docker (Linux). No hace falta desactivar Smart App Control."
         }
+    }
+
+    if (-not $usarDocker -and $sedesAqui.Count -gt 0 -and -not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+        throw "No se encontró el SDK de .NET 8 (comando 'dotnet'). Instálalo desde https://dotnet.microsoft.com/download/dotnet/8.0 y vuelve a intentarlo (o usa Docker: Smart App Control activo o la opción -Docker)."
+    }
+
+    # ------------------------------------------------------------------ Docker + RabbitMQ (Local y Broker; también las sedes en Docker)
+    if ($Modo -ne "Sede" -or $usarDocker) {
+        $dockerExe = Assert-DockerListo
+    }
+    if ($Modo -ne "Sede") {
 
         Write-Paso "levantando RabbitMQ (docker compose up -d)..."
         $anterior = $ErrorActionPreference
         $ErrorActionPreference = "Continue"   # docker compose escribe su progreso en la salida de error.
         # "$null |": docker recibe una entrada vacía y no toca la consola (si no, deja datos que "contestan" el Read-Host final).
-        $null | & $docker compose -f (Join-Path $PSScriptRoot "docker-compose.yml") up -d | Out-Host
+        $null | & $dockerExe compose -f (Join-Path $PSScriptRoot "docker-compose.yml") up -d | Out-Host
         $codigoCompose = $LASTEXITCODE
         $ErrorActionPreference = $anterior
         if ($codigoCompose -ne 0) {
@@ -359,47 +370,79 @@ try {
         Write-Bien "RabbitMQ en $hostBroker responde."
     }
 
-    # ------------------------------------------------------------------ Sedes de esta PC (run-sedes.ps1)
+    # ------------------------------------------------------------------ Sedes de esta PC (procesos de Windows o contenedores Docker)
     $sedesLevantadas = @()
     if ($sedesAqui.Count -gt 0) {
-        Write-Paso "compilando y levantando las sedes de esta PC: $($sedesAqui -join ', ') (run-sedes.ps1)..."
-        $sedesLevantadas = @(& (Join-Path $PSScriptRoot "run-sedes.ps1") -Sedes $sedesAqui -RabbitHost $hostBroker -PassThru)
-        if ($sedesLevantadas.Count -eq 0) { throw "run-sedes.ps1 no levantó ninguna sede." }
-        $yaCorrian = @($sedesLevantadas | Where-Object { $_.Estado -eq "YaCorriendo" })
-        if ($yaCorrian.Count -gt 0) {
-            Write-Nota "Ya estaban corriendo (no se iniciaron de nuevo): $(($yaCorrian | ForEach-Object { $_.Sede }) -join ', '). Si son procesos viejos o huérfanos, ejecuta 'Detener ConviTEC' y vuelve a iniciar."
-        }
+        $seleccionSedes = @($declaradas | Where-Object { $sedesAqui -contains $_.codigo })
+        # En Docker, el RabbitMQ de esta misma PC se alcanza por el nombre de su servicio; en modo Sede, por la IP del broker remoto.
+        $brokerDeLasSedes = if ($Modo -eq "Sede") { $hostBroker } else { "rabbitmq" }
+        $reintentarEnDocker = $true
+        while ($reintentarEnDocker) {
+            $reintentarEnDocker = $false
+            $bloqueadoPorWindows = $false
 
-        Write-Paso "esperando a que cada sede responda por HTTP (máximo $LimiteSedesSegundos s)..."
-        $pendientes = $sedesLevantadas
-        $reloj = [Diagnostics.Stopwatch]::StartNew()
-        while ($pendientes.Count -gt 0) {
-            $siguenPendientes = @()
-            foreach ($sede in $pendientes) {
-                $info = Get-InfoSede $sede.Url
-                if ($null -eq $info) {
-                    $siguenPendientes += $sede
-                } elseif ($info.codigo -ne $sede.Sede) {
-                    throw "El puerto $($sede.Puerto) responde, pero es la sede '$($info.codigo)' y no $($sede.Sede). Ejecuta 'Detener ConviTEC' y vuelve a iniciar."
-                } else {
-                    Write-Bien "$($sede.Sede) - $($sede.Nombre) responde en $($sede.Url)"
+            if ($usarDocker) {
+                Write-Paso "levantando las sedes de esta PC en Docker: $($sedesAqui -join ', ')..."
+                $sedesLevantadas = @(Start-SedesDocker $dockerExe $seleccionSedes $declaradas $brokerDeLasSedes ($Modo -ne "Sede"))
+            } else {
+                Write-Paso "compilando y levantando las sedes de esta PC: $($sedesAqui -join ', ') (run-sedes.ps1)..."
+                $sedesLevantadas = @(& (Join-Path $PSScriptRoot "run-sedes.ps1") -Sedes $sedesAqui -RabbitHost $hostBroker -PassThru)
+                if ($sedesLevantadas.Count -eq 0) { throw "run-sedes.ps1 no levantó ninguna sede." }
+            }
+            $yaCorrian = @($sedesLevantadas | Where-Object { $_.Estado -eq "YaCorriendo" })
+            if ($yaCorrian.Count -gt 0) {
+                Write-Nota "Ya estaban corriendo (no se iniciaron de nuevo): $(($yaCorrian | ForEach-Object { $_.Sede }) -join ', '). Si son procesos viejos o huérfanos, ejecuta 'Detener ConviTEC' y vuelve a iniciar."
+            }
+
+            Write-Paso "esperando a que cada sede responda por HTTP (máximo $LimiteSedesSegundos s)..."
+            $pendientes = $sedesLevantadas
+            $reloj = [Diagnostics.Stopwatch]::StartNew()
+            while ($pendientes.Count -gt 0) {
+                $siguenPendientes = @()
+                foreach ($sede in $pendientes) {
+                    $info = Get-InfoSede $sede.Url
+                    if ($null -eq $info) {
+                        $siguenPendientes += $sede
+                    } elseif ($info.codigo -ne $sede.Sede) {
+                        throw "El puerto $($sede.Puerto) responde, pero es la sede '$($info.codigo)' y no $($sede.Sede). Ejecuta 'Detener ConviTEC' y vuelve a iniciar."
+                    } else {
+                        Write-Bien "$($sede.Sede) - $($sede.Nombre) responde en $($sede.Url)"
+                    }
                 }
-            }
-            $pendientes = $siguenPendientes
-            if ($pendientes.Count -eq 0) { break }
-            # Tras unos segundos (lo que tarda en abrirse cada ventana), una sede recién iniciada sin proceso = se cayó.
-            if ($reloj.Elapsed.TotalSeconds -ge 8) {
-                $caidas = @($pendientes | Where-Object { $_.Estado -eq "Iniciada" -and -not (Test-SedeViva $_.Sede) })
-                if ($caidas.Count -gt 0) {
-                    $lista = ($caidas | ForEach-Object { $_.Sede }) -join ", "
-                    throw "La(s) sede(s) $lista se cerraron al arrancar. Su ventana muestra el error (queda abierta); corrígelo, ejecuta 'Detener ConviTEC' y vuelve a iniciar."
+                $pendientes = $siguenPendientes
+                if ($pendientes.Count -eq 0) { break }
+                # Tras unos segundos, una sede recién iniciada que ya no está viva se cayó.
+                if ($reloj.Elapsed.TotalSeconds -ge 8) {
+                    if ($usarDocker) {
+                        $muertas = @($pendientes | Where-Object { $_.Estado -eq "Docker" -and ((Get-EstadoContenedorSede $dockerExe $_.Sede) -notin @("running", "created", "restarting")) })
+                        if ($muertas.Count -gt 0) {
+                            throw ((@($muertas | ForEach-Object { Get-ErrorContenedorSede $dockerExe $_.Sede }) -join "`n") + "`n    Corrige el problema, ejecuta 'Detener ConviTEC' y vuelve a iniciar.")
+                        }
+                    } else {
+                        $caidas = @($pendientes | Where-Object { $_.Estado -eq "Iniciada" -and -not (Test-SedeViva $_.Sede) })
+                        if ($caidas.Count -gt 0) {
+                            if (Test-CompilacionBloqueada) { $bloqueadoPorWindows = $true; break }
+                            $lista = ($caidas | ForEach-Object { $_.Sede }) -join ", "
+                            throw "La(s) sede(s) $lista se cerraron al arrancar. Su ventana muestra el error (queda abierta); corrígelo, ejecuta 'Detener ConviTEC' y vuelve a iniciar."
+                        }
+                    }
                 }
+                if ($reloj.Elapsed.TotalSeconds -ge $LimiteSedesSegundos) {
+                    $lista = ($pendientes | ForEach-Object { "$($_.Sede) ($($_.Url))" }) -join ", "
+                    throw "Estas sedes no respondieron en $LimiteSedesSegundos segundos: $lista. Revisa su ventana o contenedor para ver el error (o si otro programa ocupa su puerto)."
+                }
+                Start-Sleep -Seconds 2
             }
-            if ($reloj.Elapsed.TotalSeconds -ge $LimiteSedesSegundos) {
-                $lista = ($pendientes | ForEach-Object { "$($_.Sede) ($($_.Url))" }) -join ", "
-                throw "Estas sedes no respondieron en $LimiteSedesSegundos segundos: $lista. Revisa la ventana de cada una para ver el error (o si otro programa ocupa su puerto)."
+
+            if ($bloqueadoPorWindows) {
+                # Las sedes de Windows se cerraron con 0x800711C7: se pasan a Docker sin pedirle nada al usuario.
+                Write-Host ""
+                Write-Nota "Windows bloqueó las DLL de las sedes (error 0x800711C7, Smart App Control). Se cierran esos procesos y las sedes se levantan en Docker."
+                Stop-SedesDeWindows
+                $usarDocker = $true
+                if ($null -eq $dockerExe) { $dockerExe = Assert-DockerListo }
+                $reintentarEnDocker = $true
             }
-            Start-Sleep -Seconds 2
         }
     } else {
         Write-Nota "Esta PC no correrá sedes (solo el broker)."

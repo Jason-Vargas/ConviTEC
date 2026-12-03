@@ -360,7 +360,7 @@ Decisiones principales:
 
 ### Cómo se validó
 
-- **Automatizadas (A):** `dotnet test ConviTEC.sln` → **514 de 514 pruebas aprobadas**, 0 fallidas (compilación con
+- **Automatizadas (A):** `dotnet test ConviTEC.sln` → **564 de 564 pruebas aprobadas** (ejecutadas en Linux dentro de Docker con el botón "Probar ConviTEC", porque Smart App Control bloquea las DLL en esa PC), 0 fallidas (compilación con
   0 advertencias y 0 errores). La columna cita pruebas representativas como `Clase.Metodo`; están en
   `tests/ConviTEC.Tests/`. Las pruebas entre sedes usan `BusEnMemoria`, no RabbitMQ.
 - **Manuales (PM):** ejecutadas en una sola PC con Windows 11, 4 sedes como procesos separados, un RabbitMQ
@@ -381,7 +381,20 @@ Decisiones principales:
 | PM-09 | Capturar con Edge sin interfaz las pestañas Catálogo global, Entregas y Ventas y estadísticas (vista "Esta sede") de SJO. | Aprobada: se dibujan con datos, el grafo muestra Liberia–Cañas como inalcanzable. No se hizo clic en botones ni en la vista "Global". |
 | PM-10 | En un proyecto temporal con la misma configuración del analizador, compilar código con `List<T>`, LINQ y `Array.Sort`. | Aprobada: la compilación falla con RS0030. |
 | PM-11 | Dos computadoras en red local, siguiendo el [README](../README.md#ejecutar-en-dos-pcs). | **No ejecutada** (se requieren dos computadoras). |
-| PM-12 | Arranque y apagado con doble clic (`iniciar.ps1` y `detener.ps1`). | **No ejecutada** en esta validación. |
+| PM-12 | Arranque y apagado con los scripts de los botones (`iniciar.ps1` y `detener.ps1`; ejecutados por consola, sin clic de ratón). | Aprobada: ver PM-13 y PM-25. |
+| PM-13 | `iniciar.ps1 -Modo Local` con Smart App Control activado (registro `VerifiedAndReputablePolicyState = 1`). | Aprobada: lo detectó, avisó en pantalla y levantó las 4 sedes en contenedores Docker (compilación única); las 4 respondieron y quedaron conectadas. |
+| PM-14 | ALA → Heredia con P013 (solo LIB). | Aprobada: HTTP 201, `sedesParticipantes: [LIB]`; LIB bajó de 60 a 57 y ALA no registró P013. |
+| PM-15 | ALA → Heredia con P015 (solo SJO), y LIB → Cañas con P015 (stock de SJO). | Aprobada: ambos 201; SJO bajó de 18 a 15 (2 + 1); LIB no suma inventario y la venta queda en la sede receptora. |
+| PM-16 | LIB → Limón con P013. | Aprobada: HTTP 422, "Liberia solo puede entregar en su componente: Liberia, Cañas". |
+| PM-17 | Catálogo global visto desde otra sede después de PM-14 y PM-15. | Aprobada: desde SJO, P013 mostró LIB = 57; desde LIB, P015 mostró SJO = 15 (descuenta la sede correcta). |
+| PM-18 | Salidas diarias: a las 20:01 se consulta `/api/entregas/salidas`; recorrido de ALA con la salida de mañana 11:00; paso a paso de LIB con la de mañana 15:00; salida 12:00; plan con la salida de hoy 15:00. | Aprobada: la próxima fue mañana 11:00 (hora local -06:00); entregas 11:20 (Heredia, 20 min) y 16:05 (Cañas, 65 min); 12:00 → 400 "Las salidas diarias son: 11:00, 15:00"; con hoy 15:00 los 2 pedidos nuevos quedaron fuera (`pendientesPosteriores` = 2). |
+| PM-19 | Panel de RabbitMQ con las 4 sedes en Docker. | Aprobada: las 8 colas (`sede.X` y `sede.X.difusion`) con 1 consumidor. |
+| PM-20 | L-03: `pedidos.json` de SJO reemplazado por una carpeta (no se puede guardar) y se entrega. | Aprobada: HTTP 500 "el cambio no se aplicó"; el pedido siguió pendiente (y los entregados no cambiaron); al restaurar el archivo, la entrega se completó. |
+| PM-21 | Otra instancia de LIB (segundo contenedor con el mismo código). | Aprobada: ambas devolvieron `otraInstanciaConectada: true`, el log advirtió "OTRA INSTANCIA de la sede LIB" y `iniciar.ps1` avisó "LIB tiene 2 consumidores". |
+| PM-22 | `iniciar.ps1` con las sedes ya corriendo. | Aprobada: "La sede X ya está corriendo en Docker: no se inicia otra vez" (nunca dos veces la misma sede). |
+| PM-23 | Dos PCs simuladas en esta PC: modo Broker con LIB y ALA y, después, modo Sede con SJO y LIM apuntando a la IP de esta PC (192.168.1.117). | Aprobada: 4 de 4 conectadas, un consumidor por cola. **Falta la prueba real con la PC B.** |
+| PM-24 | `detener.ps1`. | Aprobada: quitó los 5 contenedores y RabbitMQ; 0 contenedores y 0 puertos 5101-5104/5672 abiertos. |
+| PM-25 | Botón "Probar ConviTEC" (`probar.ps1`). | Aprobada: detectó Smart App Control, corrió en Docker y mostró 564 superadas, 0 fallidas. |
 
 ### Matriz de trazabilidad
 
@@ -416,7 +429,7 @@ Decisiones principales:
 | RNF-07 | `RepositorioSedeJsonTests.Guardar_NoDejaArchivosTemporales`, `RepositorioSedeJsonTests.InventarioCorruptoOVacio_SeRespaldaYReinicializaDesdeSemilla`, `RepositorioSedeJsonTests.RegistrosInvalidosDentroDeArchivoValido_SeOmitenSoloEsosYSeConservaElOriginal`, `RepositorioSedeJsonTests.FalloAlEscribir_LanzaErrorPersistenciaYRevierteElCambioEnMemoria` | Aprobado, con el límite L-03 |
 | RNF-08 | `ListaEnlazadaTests.ListaVacia_BusquedasDevuelvenResultadosControlados`, `ArbolAVLTests.Insertar_ClaveDuplicada_LanzaYNoModifica`, `GrafoDistribucionTests.VerticeInexistente_LanzaElementoNoEncontrado`, `DijkstraTests.LiberiaASanJose_EsInalcanzableConResultadoExplicito`, `BordeApiTests.Errores_CadaExcepcionTieneSuCodigoHttp` | Aprobado |
 | RNF-09 | `ArbolAVLTests.InsercionesAscendentes_ProducenArbolPerfectamenteBalanceado`, `ArbolAVLTests.InsercionesDescendentes_AlturaLogaritmica` | Aprobado: se verifica la altura, que acota el costo; no se midieron tiempos |
-| RNF-10 | Las 514 pruebas corren sin RabbitMQ (`BusEnMemoria`) | Aprobado |
+| RNF-10 | Las 564 pruebas corren sin RabbitMQ (`BusEnMemoria`) | Aprobado |
 | RNF-11 | `BordeApiTests.Errores_InesperadoNoExponeDetallesInternos`, `RepositorioEstadisticasGlobalesJsonTests.CodigoDeSedePeligroso_SeRechaza`, `ApiSedeTests.Pedido_CuerpoMalFormadoOVacio_400`; inspección de `esc()` en `wwwroot/js/app.js` | Aprobado, con el límite L-06 |
 | RNF-12 | No aplica (ver DI1) | — |
 | RNF-13 | Inspección de dependencias y de la configuración | Argumentado; no se hizo un estudio de costos |

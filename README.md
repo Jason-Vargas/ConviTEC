@@ -168,7 +168,52 @@ powershell -ExecutionPolicy Bypass -Command ".\run-sedes.ps1 -IniciarRabbit -Abr
 Para varias sedes con `-Sedes` use `-Command` como arriba, no `-File`: con `-File`, `SJO,LIM` llega como un solo
 texto.
 
-## Ejecutar en dos PCs
+## Guía de la defensa con dos PCs, solo con botones
+
+Reparto: **PC A** (la que tiene Smart App Control) corre RabbitMQ y las sedes **LIB** y **ALA**; **PC B** corre **SJO** y
+**LIM**. No hay que escribir ningún comando: solo los accesos del escritorio. Ambas PCs deben estar en la misma red y tener la
+misma versión del repositorio (`git pull`), con los accesos creados (`crear-accesos.ps1`, una sola vez).
+
+**PC A: doble clic en "Iniciar ConviTEC".**
+
+1. Pregunta *¿Cómo se va a ejecutar ConviTEC?* → escribe **2** (Broker) y Enter.
+2. Pregunta *Sedes que correrán en esta PC* → escribe **LIB,ALA** y Enter.
+3. El botón avisa que Smart App Control está activado y que las sedes irán en contenedores Docker; abre Docker Desktop
+   si hace falta, levanta RabbitMQ, compila las sedes **una sola vez** en un contenedor Linux y las inicia.
+4. Muestra las IP de la PC A (por ejemplo `192.168.1.117`): **anótala, la necesita la PC B**. Si la ventana no se abrió
+   como administrador, imprime el comando para abrir el puerto 5672 del firewall; para no tener que hacerlo, abre el acceso
+   con clic derecho → *Ejecutar como administrador* la primera vez.
+5. Abre una pestaña del navegador por sede (LIB y ALA) y espera a la otra PC: mientras falten sedes dice
+   *«Faltan por conectarse: SJO, LIM»* y pregunta *Enter = seguir esperando*.
+
+**PC B: doble clic en "Iniciar ConviTEC".**
+
+1. *¿Cómo se va a ejecutar?* → **3** (Sede).
+2. *Sedes que correrán en esta PC* → **SJO,LIM**.
+3. *IP o nombre de la PC que corre RabbitMQ* → la IP de la PC A (la que mostró el paso 4).
+4. El botón comprueba que el RabbitMQ de la PC A responde (si no, explica qué revisar: red, firewall, que la PC A ya haya
+   iniciado) y levanta SJO y LIM como procesos normales (o en Docker si esa PC también tuviera Smart App Control).
+
+**Cómo confirmar que las 4 sedes están conectadas.** Al final, el botón de **cualquiera de las dos PCs** muestra:
+
+```
+LIB  Liberia   conectada   (desde ...)
+ALA  Alajuela  conectada   (desde ...)
+SJO  San José  conectada   (desde ...)
+LIM  Limón     conectada   (desde ...)
+Sedes conectadas: 4 de 4
+Todas las sedes de la red están conectadas por RabbitMQ.
+Cada cola sede.{CODIGO} tiene un solo consumidor.
+```
+
+También se puede ver en el panel de RabbitMQ (`http://<IP de la PC A>:15672`, usuario y clave `convitec`), pestaña *Queues*:
+cada `sede.LIB`, `sede.ALA`, `sede.SJO` y `sede.LIM` debe tener **Consumers = 1**. Si alguna tiene 2, hay otra instancia de esa
+sede (otro proceso o la otra PC con la misma sede): el botón lo avisa y el encabezado de la interfaz muestra *«Otra instancia
+de esta sede está conectada»*. Cada sede debe correr en **una sola** PC.
+
+Para apagar: doble clic en **Detener ConviTEC** en cada PC (cierra procesos y contenedores de sedes y, en la PC A, RabbitMQ).
+
+## Ejecutar en dos PCs desde la consola (alternativa a los botones)
 
 > ⚠️ **Nunca levante la misma sede en dos PCs.** Las dos instancias consumirían las mismas colas (`sede.CODIGO` y
 > `sede.CODIGO.difusion`): RabbitMQ repartiría los mensajes entre ellas, cada una con sus propios archivos, y el
@@ -217,9 +262,10 @@ las sedes.
 
 | Script | Qué hace |
 |---|---|
-| `iniciar.ps1` | 1) Verifica Docker; si no está corriendo, abre Docker Desktop y espera hasta 2 minutos a que responda. 2) Ejecuta `docker compose up -d` (contenedor `convitec-rabbitmq`). 3) Espera a que RabbitMQ acepte conexiones en el puerto 5672. 4) Compila y levanta las sedes de `data/grafo.json` con `run-sedes.ps1`, una ventana por sede. 5) Espera a que cada sede responda por HTTP y abre una pestaña del navegador por sede. |
-| `detener.ps1` | Cierra las sedes de ConviTEC y sus ventanas. Solo toca los procesos que ejecutan `src\ConviTEC.Web\bin\` de esta carpeta, no otros procesos `dotnet` del sistema. Luego ejecuta `docker compose down`. Las colas y los mensajes de RabbitMQ se conservan en su volumen. |
-| `crear-accesos.ps1` | Crea en el escritorio los accesos directos **Iniciar ConviTEC** y **Detener ConviTEC**. Cada uno ejecuta `powershell.exe -ExecutionPolicy Bypass -File <ruta absoluta del script>`, con "Iniciar en" = la carpeta del proyecto. |
+| `iniciar.ps1` | Pregunta el modo (**1** Local, **2** Broker, **3** Sede) y las sedes de esta PC. Verifica Docker (abre Docker Desktop si hace falta), levanta RabbitMQ con `docker compose up -d` (Local y Broker), levanta las sedes elegidas, espera a que cada una responda, **verifica en el panel de RabbitMQ qué sedes están conectadas y que cada cola tenga un solo consumidor**, muestra las IP de la PC (Broker) y abre una pestaña por sede. Las sedes corren como procesos de Windows (`run-sedes.ps1`) o, si Smart App Control está activado, en contenedores Docker (ver "Si Smart App Control bloquea las DLL"). |
+| `detener.ps1` | Cierra las sedes de ConviTEC (procesos de `src\ConviTEC.Web\bin\` de esta carpeta), quita los contenedores de las sedes y de compilación (etiqueta `convitec.rol`) y ejecuta `docker compose down`. Las colas y los mensajes de RabbitMQ se conservan en su volumen. |
+| `probar.ps1` | Botón **Probar ConviTEC**: corre `dotnet test ConviTEC.sln` (dentro de Docker si Smart App Control está activado) y muestra cuántas pruebas pasaron; queda abierto hasta presionar Enter. |
+| `crear-accesos.ps1` | Crea en el escritorio los accesos directos **Iniciar ConviTEC**, **Detener ConviTEC** y **Probar ConviTEC**. Cada uno ejecuta `powershell.exe -ExecutionPolicy Bypass -File <ruta absoluta del script>`, con "Iniciar en" = la carpeta del proyecto. |
 
 Cada script muestra en español lo que está haciendo. Si algo falla (Docker no arranca, un puerto ocupado, una
 sede que no responde...), la ventana muestra el error y queda abierta hasta presionar Enter. Si todo sale bien,
@@ -231,7 +277,7 @@ Para crear los accesos directos (una sola vez):
 powershell -ExecutionPolicy Bypass -File .\crear-accesos.ps1
 ```
 
-Aparecen en el escritorio **Iniciar ConviTEC** (ícono de "play") y **Detener ConviTEC** (ícono de apagado). Los
+Aparecen en el escritorio **Iniciar ConviTEC** (ícono de "play"), **Detener ConviTEC** (ícono de apagado) y **Probar ConviTEC**. Los
 accesos guardan la ruta absoluta del proyecto. Si mueves la carpeta o la copias a otra computadora, vuelve a
 ejecutar `crear-accesos.ps1`: calcula las rutas desde su propia ubicación y sobrescribe los accesos. Detecta el
 escritorio real, también si está en OneDrive. `-ExecutionPolicy Bypass` solo afecta a ese proceso de PowerShell.
@@ -239,6 +285,29 @@ escritorio real, también si está en OneDrive. `-ExecutionPolicy Bypass` solo a
 Si las sedes ya estaban corriendo, **Iniciar** no las duplica: solo vuelve a abrir las pestañas. **Detener** cierra
 las sedes y detiene RabbitMQ; Docker Desktop queda abierto. Desde consola, `-SinPausa` no espera al final e
 `iniciar.ps1 -SinNavegador` no abre pestañas.
+
+## Si Smart App Control bloquea las DLL
+
+**Qué pasa.** Smart App Control (SAC) es una protección de Windows 11 que solo deja ejecutar programas con buena reputación o
+firmados. Cuando pasa de *Evaluación* a *Activado*, bloquea las DLL de ConviTEC recién compiladas (no están firmadas) y
+aparece el error `0x800711C7` («Una directiva de Control de aplicaciones bloqueó este archivo»): las sedes se cierran al
+arrancar y `dotnet test` falla. No es un error del código.
+
+**No hace falta desactivarlo** (y desactivarlo no se puede deshacer sin reinstalar Windows). ConviTEC lo rodea ejecutando
+en **contenedores Linux de Docker**, que SAC no controla:
+
+- **Iniciar ConviTEC** lee el registro de Windows (`HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy`,
+  `VerifiedAndReputablePolicyState = 1` significa «Activado»). Si está activado, lo avisa en pantalla y levanta las sedes en
+  Docker; si no estaba activado pero una sede se cierra con ese error, lo detecta, cierra esos procesos y las levanta en
+  Docker automáticamente. Funciona en los tres modos (Local, Broker y Sede).
+- **Probar ConviTEC** corre `dotnet test` dentro de Docker cuando SAC está activado.
+- Cada sede publica su puerto (LIB 5101, ALA 5102, SJO 5103, LIM 5104), guarda sus archivos en `data/<CODIGO>/` de esta
+  carpeta y se compila una sola vez en una copia dentro del contenedor (sin tocar `bin/` ni `obj/` de Windows).
+- **Detener ConviTEC** también quita los contenedores.
+
+Requisito: Docker Desktop instalado. La primera vez descarga la imagen `mcr.microsoft.com/dotnet/sdk:8.0` y los paquetes
+NuGet (varios minutos); después arranca en segundos. Para forzarlo sin SAC: `iniciar.ps1 -Docker`; para no usarlo:
+`-SinDocker`.
 
 ## Estadísticas por sede y globales
 
