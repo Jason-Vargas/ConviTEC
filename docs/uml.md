@@ -298,6 +298,10 @@ classDiagram
         +string Codigo
         +string Nombre
         +string UbicacionNodo
+        +string Ubicacion
+        +double Latitud
+        +double Longitud
+        +ValidarCoordenadas(latitud, longitud)$ string
     }
     class Ruta {
         +string Id

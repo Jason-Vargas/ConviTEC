@@ -85,7 +85,10 @@ async function cargarSede() {
     const sede = await obtener("/api/sede");
     estado.sede = sede;
     $("#nombre-sede").textContent = `${sede.nombre} (${sede.codigo})`;
-    $("#detalle-sede").textContent = `· nodo ${sede.nodo}`;
+    const coordenadas = sede.latitud != null && sede.longitud != null
+      ? ` (${sede.latitud.toFixed(4)}, ${sede.longitud.toFixed(4)})` : "";
+    $("#detalle-sede").textContent = `· ${sede.ubicacion ?? `nodo ${sede.nodo}`}${coordenadas}`;
+    $("#detalle-sede").title = `Nodo del grafo: ${sede.nodo}`;
     document.title = `ConviTEC · ${sede.nombre}`;
 
     const rabbit = $("#estado-rabbit");

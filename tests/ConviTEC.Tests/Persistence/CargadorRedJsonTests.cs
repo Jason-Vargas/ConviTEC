@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using ConviTEC.Core.Red;
+using ConviTEC.Domain.Sedes;
 using ConviTEC.Persistence.Red;
 
 namespace ConviTEC.Tests.Persistence;
@@ -42,6 +43,45 @@ public sealed class CargadorRedJsonTests : IDisposable
         Assert.Equal("Limón", grafo.ObtenerSede("LIM").UbicacionNodo);
         Assert.Equal(180, Dijkstra.BuscarCamino(grafo, "San José", "Limón").TiempoMinutos);
         Assert.False(grafo.EsAlcanzable("Liberia", "San José"));
+    }
+
+    [Fact]
+    public void GrafoReal_CadaSedeTieneUbicacionYCoordenadasAproximadasEnCostaRica()
+    {
+        GrafoDistribucion grafo = CargadorRedJson.Cargar(Path.Combine(BuscarRaizRepositorio(), "data", "grafo.json")).Grafo;
+
+        foreach (string codigo in new[] { "LIB", "ALA", "SJO", "LIM" })
+        {
+            Sede sede = grafo.ObtenerSede(codigo);
+            Assert.False(string.IsNullOrWhiteSpace(sede.Ubicacion), $"{codigo} sin ubicación descriptiva");
+            Assert.InRange(sede.Latitud!.Value, 8.0, 11.5);      // Costa Rica.
+            Assert.InRange(sede.Longitud!.Value, -86.0, -82.5);
+        }
+        Assert.Equal("Liberia, Guanacaste", grafo.ObtenerSede("LIB").Ubicacion);
+    }
+
+    [Fact]
+    public void CoordenadasInvalidas_SeIgnoranConAdvertenciaPeroLaSedeSeConserva()
+    {
+        string ruta = Escribir("""
+            { "sedes": [
+                { "codigo": "AAA", "nombre": "Buena", "ubicacionNodo": "A", "ubicacion": "Ciudad A", "latitud": 10.5, "longitud": -84.2 },
+                { "codigo": "BBB", "nombre": "Fuera de rango", "ubicacionNodo": "B", "ubicacion": "Ciudad B", "latitud": 123.0, "longitud": -84.2 },
+                { "codigo": "CCC", "nombre": "Una sola", "ubicacionNodo": "C", "latitud": 9.9 },
+                { "codigo": "DDD", "nombre": "Sin datos", "ubicacionNodo": "D" } ],
+              "rutas": [ { "id": "R1", "origen": "A", "destino": "B", "tiempo": 10 }, { "id": "R2", "origen": "B", "destino": "C", "tiempo": 5 } ] }
+            """);
+
+        ResultadoCargaRed resultado = CargadorRedJson.Cargar(ruta);
+
+        Assert.Equal(4, resultado.Grafo.CantidadSedes);                       // Ninguna sede se descarta por sus coordenadas.
+        Assert.Equal(10.5, resultado.Grafo.ObtenerSede("AAA").Latitud);
+        Assert.Null(resultado.Grafo.ObtenerSede("BBB").Latitud);              // Coordenadas ignoradas...
+        Assert.Equal("Ciudad B", resultado.Grafo.ObtenerSede("BBB").Ubicacion); // ...pero conserva la ubicación.
+        Assert.Null(resultado.Grafo.ObtenerSede("CCC").Latitud);
+        Assert.Null(resultado.Grafo.ObtenerSede("DDD").Ubicacion);            // Sin datos opcionales: válido.
+        Assert.Contains(resultado.ObtenerAdvertencias(), a => a.Contains("BBB") && a.Contains("latitud"));
+        Assert.Contains(resultado.ObtenerAdvertencias(), a => a.Contains("CCC") && a.Contains("juntas"));
     }
 
     [Fact]

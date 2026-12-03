@@ -74,6 +74,19 @@ public sealed class ApiSedeTests : IDisposable
     }
 
     [Fact]
+    public async Task Sede_InformaUbicacionYCoordenadasDeLaLocalYDeLasDemas()
+    {
+        InfoSedeDto sede = await Obtener<InfoSedeDto>("/api/sede");
+
+        Assert.Equal("San José, San José", sede.Ubicacion);
+        Assert.Equal(9.9281, sede.Latitud);
+        Assert.Equal(-84.0907, sede.Longitud);
+        EstadoSedeDto liberia = ClienteApi.Buscar(sede.Sedes, s => s.Codigo == "LIB");
+        Assert.Equal("Liberia, Guanacaste", liberia.Ubicacion);
+        Assert.Equal(10.6346, liberia.Latitud);
+    }
+
+    [Fact]
     public async Task Grafo_NodosYAristasParaDibujar()
     {
         GrafoDto grafo = await Obtener<GrafoDto>("/api/grafo");

@@ -36,7 +36,7 @@ public sealed class ResultadoCargaRed
 
 /// <summary>
 /// Construye la <see cref="GrafoDistribucion"/> a partir de <c>data/grafo.json</c>:
-/// <code>{ "sedes": [ { "codigo", "nombre", "ubicacionNodo" } ], "rutas": [ { "id", "origen", "destino", "tiempo" } ] }</code>
+/// <code>{ "sedes": [ { "codigo", "nombre", "ubicacionNodo", "ubicacion"?, "latitud"?, "longitud"? } ], "rutas": [ { "id", "origen", "destino", "tiempo" } ] }</code>
 /// <list type="bullet">
 /// <item>Archivo inexistente, vacío o con JSON inválido → <see cref="ConfiguracionRedInvalidaException"/>
 /// (sin red no se puede operar).</item>
@@ -127,7 +127,19 @@ public static class CargadorRedJson
 
             try
             {
-                var sede = new Sede(dto.Codigo!, dto.Nombre!, dto.UbicacionNodo!);
+                // Ubicación y coordenadas son opcionales: si las coordenadas son inválidas se ignoran (con advertencia), pero la
+                // sede se conserva, porque no afectan a las rutas.
+                double? latitud = dto.Latitud;
+                double? longitud = dto.Longitud;
+                string? errorCoordenadas = Sede.ValidarCoordenadas(latitud, longitud);
+                if (errorCoordenadas is not null)
+                {
+                    advertencias.AgregarAlFinal($"Sede #{posicion} ({dto.Codigo ?? "sin código"}): {errorCoordenadas} Se ignoraron las coordenadas.");
+                    latitud = null;
+                    longitud = null;
+                }
+
+                var sede = new Sede(dto.Codigo!, dto.Nombre!, dto.UbicacionNodo!, dto.Ubicacion, latitud, longitud);
                 bool teniaRutas = grafo.ContieneVertice(sede.UbicacionNodo);
                 grafo.RegistrarSede(sede);
                 if (!teniaRutas)

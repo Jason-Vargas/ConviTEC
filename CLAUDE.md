@@ -77,7 +77,7 @@ src/
 tests/
   ConviTEC.Tests            -> xUnit (Web/: API real en memoria con WebApplicationFactory + BusEnMemoria)
 data/
-  grafo.json                -> sedes (código + ubicacionNodo) y 15 rutas { id, origen, destino, tiempo (min) }
+  grafo.json                -> sedes (código, nombre, ubicacionNodo + ubicacion/latitud/longitud opcionales) y 15 rutas { id, origen, destino, tiempo (min) }
   seed/                     -> SEMILLA versionada (solo lectura)
     catalogo.json           -> 16 productos
     inventarios/inventario-<CODIGO>.json -> inventario inicial por sede
@@ -155,6 +155,12 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
   Empates: pedido más antiguo y luego nombre. Modo paso a paso `CalcularSiguienteEntrega`. No modifica pedidos;
   `RegistrarEntregas` los marca entregados con **TiempoTraslado = tiempo del tramo** (no el acumulado) y
   FechaEntrega = salida + acumulado.
+- **Ubicación de la sede** (`Domain.Sedes.Sede`): además del vértice del grafo (`ubicacionNodo`), cada sede puede declarar en
+  `grafo.json` una `ubicacion` descriptiva ("Liberia, Guanacaste") y coordenadas aproximadas `latitud`/`longitud` (grados
+  decimales). Son opcionales e informativas: no intervienen en el cálculo de rutas. Se validan al cargar
+  (`Sede.ValidarCoordenadas`: ambas o ninguna, latitud −90..90, longitud −180..180); si son inválidas se ignoran con
+  advertencia y la sede se conserva. `GET /api/sede` las devuelve (`ubicacion`, `latitud`, `longitud`, también por sede en
+  `sedes[]`) y el encabezado del frontend las muestra.
 - `CargadorRedJson` (Persistence) lee `data/grafo.json`: un archivo inexistente o corrupto lanza
   `ConfiguracionRedInvalidaException`; las rutas o sedes inválidas se omiten con advertencia.
 - Valores de referencia: San José→Limón = 180 (vía Cartago–Paraíso–Turrialba), Cartago→Limón = 135.

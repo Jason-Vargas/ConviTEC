@@ -17,7 +17,7 @@ reparten por una red vial modelada como grafo. Los diagramas completos están en
 
 | ID | Requerimiento |
 |---|---|
-| RF-01 | Las sedes y rutas se configuran en `data/grafo.json`; ninguna está escrita en el código. |
+| RF-01 | Las sedes y rutas se configuran en `data/grafo.json`; ninguna está escrita en el código. Cada sede declara su vértice y, opcionalmente, una ubicación descriptiva y coordenadas aproximadas (validadas al cargar, informativas). |
 | RF-02 | Cada sede consulta su inventario, agrega unidades y registra productos nuevos. |
 | RF-03 | Cada sede ve un catálogo global: la disponibilidad de cada producto en todas las sedes. |
 | RF-04 | El catálogo y el inventario usan una estructura de datos propia con búsqueda por código y listado ordenado. |
@@ -292,7 +292,7 @@ Decisiones principales:
 
 | Req. | Pruebas automatizadas (A) y manuales (PM) | Resultado |
 |---|---|---|
-| RF-01 | `CargadorRedJsonTests.GrafoRealDelRepositorio_CargaLasQuinceRutasYCuatroSedesSinAdvertencias`, `CargadorRedJsonTests.RutasYSedesInvalidas_SeOmitenConAdvertenciaYElRestoCarga` | Aprobado |
+| RF-01 | `CargadorRedJsonTests.GrafoRealDelRepositorio_CargaLasQuinceRutasYCuatroSedesSinAdvertencias`, `CargadorRedJsonTests.RutasYSedesInvalidas_SeOmitenConAdvertenciaYElRestoCarga`, `CargadorRedJsonTests.GrafoReal_CadaSedeTieneUbicacionYCoordenadasAproximadasEnCostaRica`, `CargadorRedJsonTests.CoordenadasInvalidas_SeIgnoranConAdvertenciaPeroLaSedeSeConserva`, `SedeTests.CoordenadasFueraDeRango_Lanzan`, `ApiSedeTests.Sede_InformaUbicacionYCoordenadasDeLaLocalYDeLasDemas` | Aprobado |
 | RF-02 | `ServicioInventarioTests.AgregarUnidades_PersisteYLasDemasSedesVenElCambio`, `ServicioInventarioTests.RegistrarProductoNuevo_YRechazarCodigosExistentes`, `ApiSedeTests.Agregar_ProductoNuevoConDatos_LoRegistra` | Aprobado |
 | RF-03 | `ServicioInventarioTests.CatalogoGlobal_DisponibilidadPorSedeConDatosLocalesYRemotos`, `ApiVariasSedesTests.CatalogoGlobal_MuestraElInventarioDeLaOtraSede`; PM-02, PM-09 | Aprobado |
 | RF-04 | `ArbolAVLTests.ClavesTexto_EstiloCodigoProducto_SeOrdenanYBalancean`, `ArbolAVLTests.OperacionesAleatorias_ContrastadasConModeloDeReferencia`, `ServicioInventarioTests.ConsultarInventarioLocal_OrdenadoPorCodigo` | Aprobado |
