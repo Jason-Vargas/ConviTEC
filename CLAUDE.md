@@ -122,6 +122,14 @@ Los códigos (producto, sede, Id de pedido) se normalizan a mayúsculas en todo 
 ## Persistencia (`ConviTEC.Persistence`)
 
 - `IRepositorioSede` (en `Core.Persistencia`) es el contrato; `RepositorioSedeJson` lo implementa.
+- **Pedidos pendientes (estructura propia, enunciado: "estructura definida por los estudiantes para almacenar los pedidos
+  pendientes de entrega y el historial")**: el historial es el AVL de pedidos por Id (todos los estados) y los PENDIENTES
+  tienen un índice propio, un segundo `ArbolAVL` en `RepositorioSedeJson` con clave = ticks de la fecha de creación + Id
+  (recorrido in-orden = del más antiguo al más nuevo; `IRepositorioSede.ObtenerPedidosPendientes()`). Se mantiene al
+  agregar/actualizar (entra al confirmar; sale al entregar o cancelar), se reconstruye al cargar `pedidos.json` y se
+  revierte si la escritura falla; NO se guarda aparte en disco (una sola fuente de verdad). Se eligió un AVL y no una
+  `Cola` porque las entregas siguen el orden del recorrido (destino más cercano), no el de llegada: hay que sacar
+  elementos del medio y el AVL lo hace en O(log n) sin perder el orden. `ServicioEntregas.ObtenerPendientes()` lo usa.
 - En memoria: inventario = AVL por código de producto; pedidos = AVL por Id; ventas = `ListaEnlazada`;
   inventario global = AVL por código de sede.
 - Cada operación que modifica datos se guarda en el momento (archivo temporal + renombrar). Si falla, lanza

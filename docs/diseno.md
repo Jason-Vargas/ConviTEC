@@ -238,6 +238,11 @@ Decisiones principales:
    cambia el resultado.
 4. **Red:** matriz de adyacencia, BFS para alcanzabilidad, Dijkstra con montículo mínimo y planificador voraz.
 5. **Ordenamientos:** `MergeSort` (estable y O(n log n) en el peor caso) con comparadores encadenados.
+6. **Pedidos pendientes e historial:** el historial es el AVL de pedidos por Id (todos los estados) y los pendientes de
+   entrega tienen un índice propio, un segundo AVL ordenado por fecha de creación (clave: ticks + Id). Se actualiza al
+   confirmar, cancelar y entregar, se reconstruye al cargar y no se guarda aparte en disco, así no hay dos fuentes de
+   verdad. No es una `Cola` porque el recorrido de entregas no sigue el orden de llegada: se sacan pedidos del medio y el
+   AVL lo hace en O(log n) conservando el orden.
 
 ### Limitaciones conocidas
 
@@ -300,7 +305,7 @@ Decisiones principales:
 | RF-11 | `GrafoDistribucionTests.MatrizDeAdyacencia_EsSimetricaConDiagonalCeroYSinAristaDondeNoHayRuta`, `DijkstraTests.SanJoseALimon_Son180MinutosViaCartagoParaisoTurrialba`, `DijkstraTests.TodosLosPares_CoincidenConFloydWarshall` | Aprobado |
 | RF-12 | `PlanificadorEntregasTests.Greedy_EligeSiempreElDestinoMasCercanoYRecalculaDesdeAhi`, `PlanificadorEntregasTests.PasoAPaso_RepetidoHastaTerminar_CoincideConElRecorridoCompleto`, `ApiSedeTests.Entregas_PasoAPaso_ContinuaDesdeDondeQuedo`; PM-09 | Aprobado |
 | RF-20 | `HorarioSalidasTests.AntesDeLas11_LaProximaEsLaDeLas11DeHoy`, `HorarioSalidasTests.EntreLas11YLas15_LaProximaEsLaDeLas15DeHoy`, `HorarioSalidasTests.DespuesDeLas15_LaProximaEsLaDeLas11DelDiaSiguiente`, `ServicioEntregasTests.PedidoCreadoDespuesDeLaSalida_NoEntraYEntraEnLaSiguiente`, `ServicioEntregasTests.PasoAPaso_ConSalidaProgramada_LasFechasDeEntregaSonSalidaMasAcumulado`, `ApiSedeTests.Entregas_ConSalidaElegida_LaFechaDeEntregaEsSalidaMasAcumulado`, `ApiSedeTests.Entregas_SalidaQueNoEsUnaHoraProgramada_400ListandoLasValidas` | Aprobado |
-| RF-13 | `ServicioEstadisticasTests.HistorialPedidos_FiltradoPorEstado`, `ServicioEstadisticasTests.Pendientes_SoloPendienteEntrega_LosMasAntiguosPrimero`, `ApiSedeTests.Pedidos_HistorialOrdenablePorFecha` | Aprobado |
+| RF-13 | `ServicioEstadisticasTests.HistorialPedidos_FiltradoPorEstado`, `ServicioEstadisticasTests.Pendientes_SoloPendienteEntrega_LosMasAntiguosPrimero`, `ApiSedeTests.Pedidos_HistorialOrdenablePorFecha`, `RepositorioPendientesTests.LosPendientesSalenPorOrdenDeCreacion_NoPorId`, `RepositorioPendientesTests.SeMantieneAlConfirmarEntregarYCancelar`, `RepositorioPendientesTests.SeReconstruyeAlCargarYNoSeGuardaAparteEnDisco`, `RepositorioPendientesTests.FalloAlEscribir_RevierteElIndiceDePendientes` | Aprobado |
 | RF-14 | `ServicioEntregasTests.RecorridoCompleto_EntregaTodoAgrupandoDestinosYPersiste`, `ServicioEstadisticasTests.HistorialVentas_PorDefectoLasMasRecientesPrimero_YAscendenteSiSePide` | Aprobado |
 | RF-15 | `ServicioEstadisticasTests.ProductoEstrella_GanaPorIngresosNoPorUnidades`, `ServicioEstadisticasTests.ProductoEstrella_Empate_DevuelveTodosLosEmpatadosPorCodigo`, `ServicioEstadisticasTests.IngresosPorProducto_DeMayorAMenor_EmpateDesempatadoPorCodigo` | Aprobado |
 | RF-16 | `ServicioEstadisticasTests.PeoresPedidos_OrdenAscendentePorRendimiento_DevuelveLosNPeores`, `ServicioEstadisticasTests.PeoresPedidos_TiempoCero_FueraDelRankingPeroInformadoAparte` | Aprobado |

@@ -56,11 +56,14 @@ public sealed class ServicioEntregas
     // Consultas (sin efectos)
     // =====================================================================
 
-    /// <summary>Pedidos recibidos por esta sede en estado PendienteEntrega, ordenados por Id.</summary>
+    /// <summary>
+    /// Pedidos recibidos por esta sede en estado PendienteEntrega, del más antiguo al más nuevo. Salen del índice propio de
+    /// pendientes del repositorio (se mantiene al confirmar, cancelar y entregar), no de recorrer todo el historial.
+    /// </summary>
     public Pedido[] ObtenerPendientes()
     {
         var pendientes = new ListaEnlazada<Pedido>();
-        foreach (Pedido pedido in _repositorio.ObtenerPedidos())
+        foreach (Pedido pedido in _repositorio.ObtenerPedidosPendientes())
         {
             if (pedido.SedeReceptora == CodigoSede && pedido.Estado == EstadoPedido.PendienteEntrega)
             {

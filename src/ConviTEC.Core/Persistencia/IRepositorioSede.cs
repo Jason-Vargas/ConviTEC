@@ -85,8 +85,15 @@ public interface IRepositorioSede
     /// <summary>Lanza <c>ElementoNoEncontradoException</c> si el pedido no existe.</summary>
     Pedido ObtenerPedido(string idPedido);
 
-    /// <summary>Pedidos ordenados por Id.</summary>
+    /// <summary>Pedidos ordenados por Id (el historial: todos los estados).</summary>
     Pedido[] ObtenerPedidos();
+
+    /// <summary>
+    /// Pedidos en PendienteEntrega (de cualquier sede receptora que guarde este repositorio) en ORDEN DE CREACIÓN: del más
+    /// antiguo al más nuevo (empate por Id). Sale de un índice propio en memoria que se mantiene al confirmar, cancelar y
+    /// entregar, y se reconstruye al cargar; no se guarda aparte en disco (la fuente de verdad es pedidos.json).
+    /// </summary>
+    Pedido[] ObtenerPedidosPendientes();
 
     // ---------------- Ventas ----------------
 

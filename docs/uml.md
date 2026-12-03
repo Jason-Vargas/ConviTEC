@@ -504,6 +504,8 @@ classDiagram
         +GenerarIdPedido() string
         +AgregarPedido(pedido)
         +ActualizarPedido(pedido)
+        +ObtenerPedidos() Pedido[]
+        +ObtenerPedidosPendientes() Pedido[]
         +RegistrarVenta(venta)
         +ActualizarInventarioRemoto(inventario)
         +ObtenerInventariosRemotos() InventarioRemoto[]
@@ -710,6 +712,7 @@ classDiagram
     class RepositorioSedeJson {
         -ArbolAVL inventario
         -ArbolAVL pedidos
+        -ArbolAVL pendientes
         -ListaEnlazada ventas
         -ArbolAVL inventariosRemotos
         -ArbolAVL reservas

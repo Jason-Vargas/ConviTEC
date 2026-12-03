@@ -49,6 +49,12 @@ public sealed class RepositorioSedeJson : IRepositorioSede
 
     private readonly ArbolAVL<string, ItemInventario> _inventario = new();
     private readonly ArbolAVL<string, Pedido> _pedidos = new();
+
+    // Índice derivado (no se guarda en disco): los pedidos PendienteEntrega por orden de creación. Clave = ticks de la
+    // fecha de creación (19 dígitos) + "|" + Id, así el recorrido in-orden del AVL es del más antiguo al más nuevo.
+    // Se eligió un AVL y no una Cola porque las entregas siguen el orden del recorrido (destino más cercano), no el de
+    // llegada: hay que sacar pedidos del medio, y el AVL lo hace en O(log n) conservando el orden.
+    private readonly ArbolAVL<string, Pedido> _pendientes = new();
     private readonly ListaEnlazada<Venta> _ventas = new();
     private readonly ArbolAVL<string, InventarioRemoto> _inventariosRemotos = new();
     private readonly ListaEnlazada<string> _advertencias = new();
@@ -397,6 +403,7 @@ public sealed class RepositorioSedeJson : IRepositorioSede
         lock (_candado)
         {
             _pedidos.Insertar(pedido.Id, pedido); // Lanza ClaveDuplicadaException si el Id ya existe.
+            bool estabaPendiente = SincronizarPendiente(pedido);
 
             // Si el Id es de esta sede con un consecutivo mayor al conocido, se avanza el contador
             // para que GenerarIdPedido nunca repita un Id existente.
@@ -414,6 +421,7 @@ public sealed class RepositorioSedeJson : IRepositorioSede
             catch (ErrorPersistenciaException)
             {
                 _pedidos.Eliminar(pedido.Id);
+                RestaurarPendiente(pedido, estabaPendiente);
                 _ultimoConsecutivoPedido = consecutivoAnterior;
                 throw;
             }
@@ -432,6 +440,7 @@ public sealed class RepositorioSedeJson : IRepositorioSede
             }
 
             _pedidos.Actualizar(pedido.Id, pedido);
+            bool estabaPendiente = SincronizarPendiente(pedido);
             try
             {
                 EscribirPedidos();
@@ -439,6 +448,7 @@ public sealed class RepositorioSedeJson : IRepositorioSede
             catch (ErrorPersistenciaException)
             {
                 _pedidos.Actualizar(pedido.Id, anterior);
+                RestaurarPendiente(pedido, estabaPendiente);
                 throw;
             }
         }
@@ -460,6 +470,14 @@ public sealed class RepositorioSedeJson : IRepositorioSede
             return pedido;
         }
         throw new ElementoNoEncontradoException($"No existe el pedido '{idPedido}' en la sede {CodigoSede}.");
+    }
+
+    public Pedido[] ObtenerPedidosPendientes()
+    {
+        lock (_candado)
+        {
+            return _pendientes.ValoresInOrden();
+        }
     }
 
     public Pedido[] ObtenerPedidos()
@@ -652,6 +670,7 @@ public sealed class RepositorioSedeJson : IRepositorioSede
                 {
                     throw new ArgumentException($"El Id '{pedido.Id}' está repetido.");
                 }
+                SincronizarPendiente(pedido); // Reconstruye el índice de pendientes al cargar.
 
                 int consecutivo = ExtraerConsecutivoPropio(pedido.Id);
                 if (consecutivo > maximoConsecutivo)
@@ -857,6 +876,48 @@ public sealed class RepositorioSedeJson : IRepositorioSede
     // =====================================================================
 
     private string RutaArchivo(string nombreArchivo) => Path.Combine(_directorioSede, nombreArchivo);
+
+    private static string ClavePendiente(Pedido pedido) =>
+        pedido.FechaCreacion.Ticks.ToString("D19", CultureInfo.InvariantCulture) + "|" + pedido.Id;
+
+    /// <summary>
+    /// Deja el índice de pendientes de acuerdo con el estado actual del pedido (lo agrega si está PendienteEntrega y lo
+    /// saca si ya no lo está). Devuelve si estaba en el índice ANTES, para poder revertir si falla la escritura.
+    /// </summary>
+    private bool SincronizarPendiente(Pedido pedido)
+    {
+        string clave = ClavePendiente(pedido);
+        bool estaba = _pendientes.ContieneClave(clave);
+        bool debeEstar = pedido.Estado == EstadoPedido.PendienteEntrega;
+        if (debeEstar && !estaba)
+        {
+            _pendientes.Insertar(clave, pedido);
+        }
+        else if (!debeEstar && estaba)
+        {
+            _pendientes.Eliminar(clave);
+        }
+        else if (debeEstar)
+        {
+            _pendientes.Actualizar(clave, pedido); // Misma clave, instancia posiblemente nueva.
+        }
+        return estaba;
+    }
+
+    /// <summary>Vuelve a dejar el pedido dentro o fuera del índice, como estaba antes de un intento de guardado fallido.</summary>
+    private void RestaurarPendiente(Pedido pedido, bool estabaPendiente)
+    {
+        string clave = ClavePendiente(pedido);
+        bool estaAhora = _pendientes.ContieneClave(clave);
+        if (estabaPendiente && !estaAhora)
+        {
+            _pendientes.Insertar(clave, pedido);
+        }
+        else if (!estabaPendiente && estaAhora)
+        {
+            _pendientes.Eliminar(clave);
+        }
+    }
 
     private string FormatearIdPedido(int consecutivo) =>
         $"{CodigoSede}-{consecutivo.ToString("D4", CultureInfo.InvariantCulture)}";
