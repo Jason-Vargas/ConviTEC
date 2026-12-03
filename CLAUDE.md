@@ -63,8 +63,10 @@ docs/despliegue.md          -> cómo correr las sedes en varias computadoras
 docs/uml.md                 -> diagramas Mermaid (clases por capa, arquitectura, secuencias)
 docs/diseno.md              -> diseño DI1–DI4: requerimientos, alternativas, comparativa, validación y limitaciones
 run-sedes.ps1 / run-sedes.sh -> levantan todas (o algunas) sedes en esta PC; leen las sedes de data/grafo.json
-iniciar.ps1 / detener.ps1   -> Windows, doble clic: Docker + RabbitMQ + sedes (reusa run-sedes.ps1 -PassThru) / apagar todo
-crear-accesos.ps1           -> accesos directos "Iniciar/Detener ConviTEC" en el escritorio (rutas absolutas calculadas)
+iniciar.ps1 / detener.ps1   -> Windows, doble clic: modo Local/Broker/Sede, Docker + RabbitMQ + sedes (procesos de Windows o, con Smart App Control, contenedores) / apagar todo
+probar.ps1                  -> botón "Probar ConviTEC": dotnet test (en Docker si Smart App Control está activo) y cuántas pruebas pasaron
+lib-convitec.ps1            -> funciones compartidas: detección de Smart App Control, Docker, sedes en contenedores (genera docker-compose.sedes.generado.yml, ignorado por git)
+crear-accesos.ps1           -> accesos directos "Iniciar/Detener/Probar ConviTEC" en el escritorio (rutas absolutas calculadas)
 README.md                   -> presentación y "Arranque con doble clic en Windows"
 src/
   ConviTEC.DataStructures   -> estructuras propias (listas, pila, cola, AVL, montículo, MergeSort, QuickSort; el grafo está en Core.Red). Sin dependencias.
@@ -111,7 +113,7 @@ Convención de errores: las operaciones que deben devolver un valor lanzan excep
 | Namespace | Tipos | Reglas |
 |---|---|---|
 | `Catalogo` | `Producto` | Inmutable; código único normalizado a MAYÚSCULAS; precio ≥ 0; igualdad por código. |
-| `Sedes` | `Sede` | `Codigo`, `Nombre`, `UbicacionNodo` (vértice del grafo). |
+| `Sedes` | `Sede` | `Codigo`, `Nombre`, `UbicacionNodo` (vértice del grafo); opcionales `Ubicacion` (texto), `Latitud` y `Longitud`. |
 | `Inventarios` | `ItemInventario` | `Disponible = Cantidad - CantidadReservada`. `Reservar` → `StockInsuficienteException`; `LiberarReserva` (cancelación); `ConfirmarSalida` (al aceptar el pedido). |
 | `Inventarios` | `InventarioRemoto`, `ExistenciaRemota` | Instantánea inmutable del inventario de OTRA sede (AVL por producto). |
 | `Pedidos` | `Pedido`, `LineaPedido`, `EstadoPedido` | Estados `Reservando → PendienteEntrega → Entregado`, o `→ Cancelado` (con motivo). Transición inválida → `TransicionEstadoInvalidaException`. Líneas solo en `Reservando`; mismo producto desde varias sedes = línea partida; producto+sede repetido se rechaza. `SedesParticipantes` se calcula desde el detalle. |
@@ -283,11 +285,12 @@ Orquestan todo; la API (Web) solo debe llamar a estos servicios.
   400 `SolicitudInvalidaException`/`ArgumentException`/JSON inválido · 404 `ElementoNoEncontradoException` ·
   409 duplicado/stock/transición · 503 `ComunicacionNoDisponibleException` · 500 persistencia o inesperado (sin
   detalles internos). La ruta comodín `/api/{**resto}` responde 404, 405 (otro método) o 415 (cuerpo sin JSON).
-- Entregas paso a paso: el servidor no guarda el progreso; el cliente reenvía `UbicacionFinal` y `TiempoTotalMinutos`.
-  Salida = ahora − acumulado, así cada llegada es ahora + tramo (nunca antes de la creación del pedido).
+- Entregas paso a paso: el servidor no guarda el progreso; el cliente reenvía `UbicacionFinal`, `TiempoTotalMinutos` y la
+  `salida` (11:00 o 15:00) que le devolvió el primer paso. Cada llegada = hora de salida + acumulado (nunca antes de la creación
+  del pedido, porque solo entran los pedidos creados antes de la salida).
 - Frontend (`wwwroot`, JS vanilla en módulos): `js/api.js` (fetch + `ErrorApi`), `js/grafo.js` (SVG; posiciones por
-  fuerzas deterministas, una franja por componente conexa y rotación por eje principal; no hay coordenadas en
-  grafo.json), `js/app.js` (pestañas por `#hash`, catálogo global refrescado cada 5 s con celdas que cambian
+  fuerzas deterministas, una franja por componente conexa y rotación por eje principal; las coordenadas opcionales de
+  grafo.json son informativas y no se usan para dibujar), `js/app.js` (pestañas por `#hash`, catálogo global refrescado cada 5 s con celdas que cambian
   resaltadas, estado del recorrido en `sessionStorage`). Todo texto de la API se escapa (`esc`). La pestaña "Ventas y
   estadísticas" tiene un selector `.segmentado` "Esta sede | Global": en Global muestra ingresos de la cadena, producto estrella
   global, desglose por sede, peores pedidos con columna Sede y la nota de cobertura; el historial de ventas es siempre local.
@@ -319,10 +322,35 @@ dotnet run --project src/ConviTEC.Web --launch-profile Liberia    # una sede
 dotnet run --project src/ConviTEC.Web -- --sede SJO --puerto 5103 --rabbit 192.168.1.50   # atajos (otra PC)
 .\run-sedes.ps1 -IniciarRabbit -AbrirNavegador                    # todas las sedes en esta PC (Windows, una ventana c/u)
 ./run-sedes.sh --iniciar-rabbit                                   # ídem en bash (logs/<SEDE>.log, Ctrl+C detiene)
-powershell -ExecutionPolicy Bypass -File .\iniciar.ps1            # todo (abre Docker Desktop si hace falta); -SinPausa -SinNavegador
+powershell -ExecutionPolicy Bypass -File .\iniciar.ps1            # menú de modos (Local/Broker/Sede); abre Docker Desktop si hace falta; -Modo -Sedes -RabbitHost -Docker -SinDocker -SinPausa -SinNavegador
 powershell -ExecutionPolicy Bypass -File .\detener.ps1            # cierra solo procesos de src\ConviTEC.Web\bin\ + compose down
-powershell -ExecutionPolicy Bypass -File .\crear-accesos.ps1      # accesos directos en el escritorio
+powershell -ExecutionPolicy Bypass -File .\probar.ps1                # dotnet test + resumen (Docker si Smart App Control está activo); -Docker, -SinPausa
+powershell -ExecutionPolicy Bypass -File .\crear-accesos.ps1      # accesos directos en el escritorio (Iniciar, Detener y Probar)
 ```
+
+## Smart App Control y Docker (Windows)
+
+- **Problema**: con Smart App Control (SAC) *Activado*, Windows bloquea las DLL recién compiladas (no firmadas): error
+  `0x800711C7` "Una directiva de Control de aplicaciones bloqueó este archivo"; las sedes se cierran al arrancar y `dotnet test`
+  falla. **No se toca la configuración de seguridad de Windows**: se ejecuta en contenedores Linux, que SAC no controla.
+- **Todo se usa con los accesos del escritorio** (Iniciar, Detener, Probar ConviTEC), sin escribir comandos; las opciones se
+  preguntan en pantalla en español (modo 1 Local, 2 Broker, 3 Sede; sedes de esta PC; IP del broker).
+- **Detección** (`lib-convitec.ps1`): `Test-SmartAppControlActivo` lee `HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy`,
+  `VerifiedAndReputablePolicyState` (1 = activado). Si está activo, `iniciar.ps1` avisa y usa Docker; si no, intenta procesos
+  de Windows y, si una sede se cierra y `Test-CompilacionBloqueada` confirma el bloqueo (carga las DLL en un proceso aparte),
+  cierra esos procesos y pasa a Docker solo. `-Docker` fuerza Docker y `-SinDocker` lo evita.
+- **Sedes en Docker** (`Start-SedesDocker`): se genera `docker-compose.sedes.generado.yml` desde `data/grafo.json` (ninguna sede
+  escrita a mano; puerto = 5101 + posición). Un servicio `compilar` (imagen `mcr.microsoft.com/dotnet/sdk:8.0`, contenedor
+  `convitec-compilar`) copia el código SIN `bin/`/`obj/` de Windows, hace `dotnet publish` UNA vez en el volumen `convitec-app`
+  (se omite si la huella del código no cambió) y cada sede (`convitec-sede-<cod>`, etiquetas `convitec.rol`/`convitec.sede`) usa
+  esa publicación: `--sede X --puerto P --rabbit <rabbitmq | IP del broker> --datos /data`, puerto publicado en 0.0.0.0, `data/`
+  del host montada en `/data` y `TZ` = zona de Windows (las salidas son hora local). Nunca se levanta dos veces la misma sede
+  (si su contenedor ya corre, se omite). Modo Local/Broker: `rabbitmq` por la red de compose; modo Sede: la IP del broker remoto.
+- **Errores**: si un contenedor se cierra, `Get-ErrorContenedorSede` muestra en español lo último que dijo (con pistas: puerto
+  ocupado, `grafo.json` ausente...). `detener.ps1` quita los contenedores por etiqueta y el compose generado.
+- **Pruebas**: `probar.ps1` (botón "Probar ConviTEC") copia el repo a un contenedor (de solo lectura, sin `bin/`/`obj/`) y corre
+  `dotnet test`; muestra "N superadas, M fallidas". Las pruebas de fallo de escritura usan `ArchivoNoEscribible` (reemplaza el
+  JSON por una carpeta) y funcionan igual en Windows y Linux.
 
 ## Flujo de trabajo con git
 

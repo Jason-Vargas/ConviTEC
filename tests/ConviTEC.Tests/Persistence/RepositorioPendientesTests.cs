@@ -119,18 +119,13 @@ public sealed class RepositorioPendientesTests : IDisposable
     [Fact]
     public void FalloAlEscribir_RevierteElIndiceDePendientes()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return; // El bloqueo exclusivo de archivos solo es obligatorio en Windows.
-        }
-
         RepositorioSedeJson repositorio = _entorno.CrearRepositorio();
         var pedido = new Pedido("SJO-0001", Inicio, "SJO", "Heredia");
         pedido.AgregarLinea(new LineaPedido("P001", 1, 1350m, "SJO"));
         repositorio.AgregarPedido(pedido);
         string ruta = _entorno.RutaArchivo("SJO", RepositorioSedeJson.NombreArchivoPedidos);
 
-        using (new FileStream(ruta, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (new ArchivoNoEscribible(ruta))
         {
             pedido.Confirmar();
             Assert.Throws<ErrorPersistenciaException>(() => repositorio.ActualizarPedido(pedido));           // No se pudo guardar:

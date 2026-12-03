@@ -12,6 +12,7 @@ using ConviTEC.Domain.Inventarios;
 using ConviTEC.Domain.Pedidos;
 using ConviTEC.Domain.Ventas;
 using ConviTEC.Tests.Mensajeria;
+using ConviTEC.Tests.Persistence;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ConviTEC.Tests.Servicios;
@@ -238,18 +239,13 @@ public sealed class ServicioPedidosTests : IAsyncLifetime
     [Fact]
     public async Task FalloAlGuardarLaCancelacion_ElPedidoSigueReservandoEnMemoria()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return; // El bloqueo exclusivo de archivos solo es obligatorio en Windows.
-        }
-
         // Un pedido que quedó a medio reservar (la sede se cayó); al volver, la recuperación lo cancelaría.
         var huerfano = new Pedido(_sjo.Repositorio.GenerarIdPedido(), DateTime.Now, "SJO", "Heredia");
         huerfano.AgregarLinea(new LineaPedido("P001", 1, 1350m, "SJO"));
         _sjo.Repositorio.AgregarPedido(huerfano);
         string ruta = Path.Combine(_entorno.Raiz, "SJO", "pedidos.json");
 
-        using (new FileStream(ruta, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (new ArchivoNoEscribible(ruta))
         {
             await Assert.ThrowsAsync<ErrorPersistenciaException>(() => _sjo.Pedidos.RecuperarAsync());
         }

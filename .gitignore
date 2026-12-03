@@ -492,3 +492,6 @@ data/*/
 !data/seed/
 *.local.json
 *.json.tmp
+
+# Generado por iniciar.ps1 para las sedes en Docker
+docker-compose.sedes.generado.yml

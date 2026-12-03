@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Crea en el escritorio los accesos directos "Iniciar ConviTEC" y "Detener ConviTEC".
+  Crea en el escritorio los accesos directos "Iniciar ConviTEC", "Detener ConviTEC" y "Probar ConviTEC".
 
 .DESCRIPTION
   Cada acceso ejecuta:  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<proyecto>\iniciar.ps1" (o detener.ps1)
@@ -32,8 +32,9 @@ try {
     if (-not (Test-Path -LiteralPath $powershell)) { throw "No se encontró Windows PowerShell en '$powershell'." }
 
     $accesos = @(
-        @{ Nombre = "Iniciar ConviTEC"; Script = "iniciar.ps1"; Descripcion = "Arranca Docker, RabbitMQ y todas las sedes de ConviTEC y abre el navegador"; Icono = "%SystemRoot%\System32\shell32.dll,137" },   # triángulo "play"
-        @{ Nombre = "Detener ConviTEC"; Script = "detener.ps1"; Descripcion = "Cierra todas las sedes de ConviTEC y detiene RabbitMQ"; Icono = "%SystemRoot%\System32\shell32.dll,27" }      # botón de apagado
+        @{ Nombre = "Iniciar ConviTEC"; Script = "iniciar.ps1"; Descripcion = "Arranca ConviTEC (modo Local, Broker o Sede; en Docker si Smart App Control bloquea las DLL), verifica la red y abre el navegador"; Icono = "%SystemRoot%\System32\shell32.dll,137" },   # triángulo "play"
+        @{ Nombre = "Detener ConviTEC"; Script = "detener.ps1"; Descripcion = "Cierra todas las sedes de ConviTEC (procesos y contenedores) y detiene RabbitMQ"; Icono = "%SystemRoot%\System32\shell32.dll,27" },      # botón de apagado
+        @{ Nombre = "Probar ConviTEC"; Script = "probar.ps1"; Descripcion = "Corre las pruebas automáticas (en Docker si Smart App Control bloquea las DLL) y muestra cuántas pasaron"; Icono = "%SystemRoot%\System32\shell32.dll,16" }   # lista de verificación
     )
 
     $shell = New-Object -ComObject WScript.Shell
@@ -52,7 +53,7 @@ try {
         $atajo.Save()
         Write-Host "    $($acceso.Nombre)  ->  $script" -ForegroundColor Green
     }
-    Write-Host "Listo. Haz doble clic en 'Iniciar ConviTEC' para arrancar todo y en 'Detener ConviTEC' para apagarlo."
+    Write-Host "Listo. Doble clic en 'Iniciar ConviTEC' para arrancar, en 'Detener ConviTEC' para apagar y en 'Probar ConviTEC' para correr las pruebas."
 } catch {
     Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
     exit 1

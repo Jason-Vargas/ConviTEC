@@ -7,6 +7,7 @@ using ConviTEC.Core.Persistencia;
 using ConviTEC.Domain.Pedidos;
 using ConviTEC.Domain.Ventas;
 using ConviTEC.Tests.Mensajeria;
+using ConviTEC.Tests.Persistence;
 
 namespace ConviTEC.Tests.Servicios;
 
@@ -237,17 +238,12 @@ public sealed class ServicioEntregasTests : IAsyncLifetime
     [Fact]
     public async Task FalloAlGuardarLaEntrega_LosPedidosNoGuardadosSiguenPendientesEnMemoriaYSePuedeReintentar()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return; // El bloqueo exclusivo de archivos solo es obligatorio en Windows.
-        }
-
         Pedido heredia = await Registrar("Heredia");
         Pedido limon = await Registrar("Limón");
         DateTime salida = DateTime.Now.AddMinutes(1);
         string ruta = Path.Combine(_entorno.Raiz, "SJO", "pedidos.json");
 
-        using (new FileStream(ruta, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (new ArchivoNoEscribible(ruta))
         {
             Assert.Throws<ErrorPersistenciaException>(() => _sjo.Entregas.EjecutarRecorridoCompleto(salida));
         }
